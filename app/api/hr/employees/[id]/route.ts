@@ -4,6 +4,7 @@ import { Employee } from "@/models/Employee";
 import { verifyRole } from "@/lib/auth/rbac";
 import { encryptCNIC, maskCNIC, hashPin } from "@/lib/hr/crypto";
 import { recordHRAuditLog } from "@/lib/hr/auditLog";
+import { safeServerError } from "@/lib/security";
 
 export async function PATCH(
   req: NextRequest,
@@ -140,10 +141,14 @@ export async function PATCH(
       performedByName: auth.user?.username,
     });
 
-    return NextResponse.json({ success: true, data: existing });
+    const safeUpdated = existing.toObject();
+    delete (safeUpdated as any).pinHash;
+    delete (safeUpdated as any).cnicEncrypted;
+
+    return NextResponse.json({ success: true, data: safeUpdated });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update employee." },
+      { success: false, error: safeServerError("PATCH /api/hr/employees/[id]", error, "Failed to update employee.") },
       { status: 500 }
     );
   }

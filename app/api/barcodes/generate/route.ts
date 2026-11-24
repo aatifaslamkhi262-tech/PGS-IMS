@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { dbConnect } from "@/lib/db";
 import { Product } from "@/models/Product";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function generateSystemBarcode(prefix: string = "PGS"): Promise<string> {
   await dbConnect();
@@ -9,7 +12,7 @@ export async function generateSystemBarcode(prefix: string = "PGS"): Promise<str
   const maxAttempts = 10;
 
   while (attempts < maxAttempts) {
-    const randomNum = Math.floor(100000000 + Math.random() * 900000000).toString();
+    const randomNum = crypto.randomInt(100000000, 1000000000).toString();
     uniqueBarcode = `${prefix.toUpperCase()}-${randomNum}`;
 
     const existing = await Product.findOne({
@@ -33,19 +36,24 @@ export async function generateSystemBarcode(prefix: string = "PGS"): Promise<str
 export async function GET(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+
     const { searchParams } = new URL(req.url);
     const prefix = searchParams.get("prefix") || "PGS";
 
     const uniqueBarcode = await generateSystemBarcode(prefix);
 
-    return NextResponse.json({ 
-      success: true, 
+    return NextResponse.json({
+      success: true,
       barcode: uniqueBarcode,
-      message: "Barcode generated successfully. Note: This barcode identifies the product, not individual units."
+      message: "Barcode generated successfully. Note: This barcode identifies the product, not individual units.",
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to generate barcode" },
+      { success: false, error: safeServerError("GET /api/barcodes/generate", error, "Failed to generate barcode.") },
       { status: 500 }
     );
   }

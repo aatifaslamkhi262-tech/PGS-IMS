@@ -1,6 +1,8 @@
- import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Sale } from "@/models/Sale";
+import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex, safeServerError } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -8,6 +10,13 @@ export const revalidate = 0;
 export async function GET(request: Request) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
     const { searchParams } = new URL(request.url);
     const locationId = searchParams.get("locationId");
     const statusParam = searchParams.get("status") || "PENDING";
@@ -40,7 +49,7 @@ export async function GET(request: Request) {
     }
 
     if (search && search.trim() !== "") {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [
         { saleNumber: searchRegex },
         { customerName: searchRegex },
@@ -73,7 +82,7 @@ export async function GET(request: Request) {
     );
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch warehouse queue." },
+      { success: false, error: safeServerError("GET /api/sales/queue", error, "Failed to fetch warehouse queue.") },
       { status: 500 }
     );
   }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { User } from "@/models/User";
-import { verifyPassword, hashPassword } from "@/lib/auth/password";
+import { verifyPassword, hashPassword, needsPasswordRehash } from "@/lib/auth/password";
 import { createSession } from "@/lib/auth/session";
+import { checkLoginRateLimit, clearLoginRateLimit, safeServerError } from "@/lib/security";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,38 +11,40 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const { username, password } = body;
 
-    if (!username || !password) {
+    if (
+      typeof username !== "string" ||
+      typeof password !== "string" ||
+      !username.trim() ||
+      !password
+    ) {
       return NextResponse.json(
         { success: false, error: "Username and password are required." },
         { status: 400 }
       );
     }
 
-    // Auto-seed default test accounts if User collection is empty
-    const userCount = await User.countDocuments();
-    if (userCount === 0) {
-      const usersToSeed = [
-        { username: "admin", password: "adminpassword", role: "Admin" },
-        { username: "hr", password: "hrpassword", role: "HR" },
-        { username: "guard", password: "guardpassword", role: "Guard" },
-        { username: "warehouse", password: "warehousepassword", role: "Warehouse" },
-        { username: "accountant", password: "accountantpassword", role: "Accountant" },
-        { username: "branch", password: "branchpassword", role: "Branch" },
-        { username: "salesman", password: "salesmanpassword", role: "Salesman" },
-      ];
-      for (const u of usersToSeed) {
-        const passwordHash = hashPassword(u.password);
-        await User.create({
-          username: u.username,
-          passwordHash,
-          role: u.role as any,
-          active: true,
-        });
-      }
+    const cleanUsername = username.toLowerCase().trim();
+    const clientIp =
+      (req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown")
+        .split(",")[0]
+        .trim();
+    const rateKey = `${clientIp}:${cleanUsername}`;
+    const rateCheck = await checkLoginRateLimit(rateKey);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Too many login attempts. Please try again in ${Math.ceil(rateCheck.retryAfterSec / 60)} minute(s).`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateCheck.retryAfterSec) },
+        }
+      );
     }
 
-    // Find user (lowercase match)
-    const user = await User.findOne({ username: username.toLowerCase().trim() });
+    // Find user (lowercase match) — never auto-seed weak default credentials in login
+    const user = await User.findOne({ username: cleanUsername });
     if (!user || !user.active) {
       return NextResponse.json(
         { success: false, error: "Invalid username or password." },
@@ -58,6 +61,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Clear rate-limit counter on successful login and transparently upgrade legacy 10k hashes
+    await clearLoginRateLimit(rateKey);
+    if (needsPasswordRehash(user.passwordHash)) {
+      user.passwordHash = hashPassword(password);
+      await user.save().catch(() => {});
+    }
+
     // Establish cryptographic HTTP-only cookie
     const session = await createSession(user._id.toString(), user.username, user.role);
 
@@ -72,7 +82,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to log in." },
+      { success: false, error: safeServerError("POST /api/auth/login", error, "Failed to log in.") },
       { status: 500 }
     );
   }

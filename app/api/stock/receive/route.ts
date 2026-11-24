@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Product } from "@/models/Product";
 import { SerialNumber } from "@/models/SerialNumber";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function POST(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const body = await req.json();
 
     // Field Validations
@@ -122,7 +128,7 @@ export async function POST(req: NextRequest) {
     }
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to receive stock" },
+      { success: false, error: safeServerError("POST /api/stock/receive", error, "Failed to receive stock.") },
       { status: 500 }
     );
   }

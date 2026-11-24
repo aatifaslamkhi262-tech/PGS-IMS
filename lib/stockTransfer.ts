@@ -580,32 +580,52 @@ export async function executeDirectReject({
     throw new Error("Direct Reject is only allowed for transfers that are currently 'Dispatched' (In-Transit).");
   }
 
+  // Prevent duplicate Direct Reject return transfers for the same original transfer
+  const existingDirectReject = await StockTransfer.findOne({
+    linkedOriginalTransfer: original._id,
+    type: "Direct_Reject",
+    status: { $ne: "Cancelled" },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  if (existingDirectReject) {
+    throw new Error(
+      `A Direct Reject return transfer (${(existingDirectReject as any).transferNumber}) already exists for this transfer.`
+    );
+  }
+
   // 1. Mark original transfer as Rejected by destination staff before receiving
   original.status = "Rejected";
   original.rejectedBy = rejectingUsername;
   original.rejectionReason = reason || "Customer Refused - Direct Reject";
   await original.save();
 
-  // 2. Generate linked Reversal Transfer back to Original Source
+  // 2. Generate linked Reversal Transfer back to Original Source in Dispatched (In-Transit) state.
+  // Destination never received the stock, so goods remain in-transit back to original source
+  // and will be restored ONCE when original source clicks Receive (never auto-restored by sync!).
   const returnTransferNumber = await generateTransferNumber();
   const returnTransfer = new StockTransfer({
     transferNumber: returnTransferNumber,
     type: "Direct_Reject",
     sourceLocation: original.destinationLocation, // Swapped
     destinationLocation: original.sourceLocation, // Swapped
-    status: "Approved",
+    status: "Dispatched",
     items: original.items,
     reason: reason || "Customer Refused - Direct Reject",
     createdBy: rejectingUsername,
     approvedBy: rejectingUsername,
+    dispatchedBy: rejectingUsername,
+    dispatchedAt: new Date(),
+    carrierUser: original.carrierUser,
+    carrierName: original.carrierName,
+    carrierUsername: original.carrierUsername,
     linkedOriginalTransfer: original._id,
     notes: `Direct Reject return for original transfer ${original.transferNumber}`,
   });
 
   await returnTransfer.save();
 
-  // Note: Destination inventory was NEVER increased.
-  // Now automatically restore source stock when the direct reject is processed back to source.
   return { originalTransfer: original, returnTransfer };
 }
 
@@ -634,7 +654,11 @@ export async function executeCancelTransfer({
     throw new Error("Completed ('Received') transfers cannot be cancelled. Use 'Return to Source' instead.");
   }
 
-  const sourceLoc = await Location.findById(transfer.sourceLocation);
+  // For a Direct_Reject transfer, the refusing branch (sourceLocation) never held the stock —
+  // the original dispatching warehouse (destinationLocation) is the true owner of the stock.
+  const restoreLocationRef =
+    transfer.type === "Direct_Reject" ? transfer.destinationLocation : transfer.sourceLocation;
+  const sourceLoc = await Location.findById(restoreLocationRef);
 
   // Check if stock was deducted for this transfer
   const isDispatched = transfer.status === "Dispatched" || !!transfer.dispatchedAt;
@@ -761,6 +785,17 @@ export async function syncUnrestoredCancelledTransfers() {
 
     for (const transfer of candidateTransfers) {
       if (transfer.status === "Received") continue;
+      // Direct_Reject transfers never deducted their sourceLocation (refusing branch)
+      if (transfer.type === "Direct_Reject") continue;
+
+      // Skip if a linked Direct_Reject or Return transfer already tracks returning this stock
+      // (prevents phantom double-restoration: auto-sync + return transfer receive!)
+      const linkedReturn = await StockTransfer.findOne({
+        linkedOriginalTransfer: transfer._id,
+        type: { $in: ["Direct_Reject", "Return"] },
+        status: { $ne: "Cancelled" },
+      }).lean();
+      if (linkedReturn) continue;
 
       const dispatchMovements = await InventoryMovement.find({
         referenceTransaction: transfer.transferNumber,

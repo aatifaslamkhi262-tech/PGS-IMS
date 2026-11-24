@@ -41,3 +41,9 @@ yarn-error.log*
 next-env.d.ts
 
 /backups/
+/scratch/
+cleanup_test_data.js
+inspect_data.js
+scratch_query.js
+PGS-IMS-VPS-Migration-Plan-2026-11-23.pdf
+PGS-IMS-AWS-VPS-Migration-Plan-2026-11-23.pdf

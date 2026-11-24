@@ -93,15 +93,27 @@ export async function PUT(
     const body = await req.json();
     const { sourceLocation, destinationLocation, items, reason, notes, status: requestedStatus } = body;
 
+    // SECURITY: Block arbitrary status forgery (e.g. Draft -> Dispatched without deducting stock).
+    // Only pre-approval draft transitions are allowed via PUT; workflow actions must use dedicated endpoints.
+    if (requestedStatus !== undefined && requestedStatus !== transfer.status) {
+      const allowedPutStatuses = new Set(["Draft", "Pending_Approval"]);
+      if (!allowedPutStatuses.has(requestedStatus)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Direct status override to '${requestedStatus}' is not allowed. Use the dedicated approval, dispatch, receive, or cancel endpoints.`,
+          },
+          { status: 403 }
+        );
+      }
+      transfer.status = requestedStatus;
+    }
+
     if (sourceLocation) transfer.sourceLocation = sourceLocation;
     if (destinationLocation) transfer.destinationLocation = destinationLocation;
     if (items) transfer.items = items;
     if (reason) transfer.reason = reason;
     if (notes) transfer.notes = notes;
-
-    if (requestedStatus) {
-      transfer.status = requestedStatus;
-    }
 
     // Server-side Serial Number & Location Validation
     const { validateTransferSerials } = await import("@/lib/stockTransfer");

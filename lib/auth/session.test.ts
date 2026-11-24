@@ -1,17 +1,29 @@
+import crypto from "crypto";
 import { describe, it, expect } from "vitest";
-import { hashPassword, verifyPassword } from "./password";
+import { hashPassword, verifyPassword, needsPasswordRehash } from "./password";
 import { signToken, verifyToken, SessionPayload } from "./session";
 
 describe("Password Cryptography", () => {
-  it("should generate a secure hash using PBKDF2", () => {
+  it("should generate a secure v2 hash using PBKDF2 (>= 210,000 iterations)", () => {
     const password = "SuperSecretPassword123";
     const hashedPassword = hashPassword(password);
-    
-    // Hash format: salt:hash_hex
-    expect(hashedPassword).toContain(":");
-    const [salt, hash] = hashedPassword.split(":");
+
+    // Hash format: v2:210000:salt:hash_hex
+    const [version, iterations, salt, hash] = hashedPassword.split(":");
+    expect(version).toBe("v2");
+    expect(Number(iterations)).toBeGreaterThanOrEqual(210000);
     expect(salt).toHaveLength(32); // 16 bytes in hex = 32 chars
     expect(hash).toHaveLength(128); // 64 bytes in hex = 128 chars
+    expect(needsPasswordRehash(hashedPassword)).toBe(false);
+  });
+
+  it("should verify legacy 10k PBKDF2 hashes for backward compatibility and flag rehash", () => {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const legacyHash = `${salt}:${crypto.pbkdf2Sync("legacyPass", salt, 10000, 64, "sha512").toString("hex")}`;
+
+    expect(verifyPassword("legacyPass", legacyHash)).toBe(true);
+    expect(verifyPassword("wrongPass", legacyHash)).toBe(false);
+    expect(needsPasswordRehash(legacyHash)).toBe(true);
   });
 
   it("should verify correct password", () => {

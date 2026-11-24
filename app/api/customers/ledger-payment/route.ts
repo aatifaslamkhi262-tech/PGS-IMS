@@ -8,10 +8,21 @@ import { CustomerLedger } from "@/models/CustomerLedger";
 import { findOrAutoOpenCashSession, recordCashMovement } from "@/lib/cashSessionEngine";
 import { recordCustomerLedgerEntry } from "@/lib/customerLedgerEngine";
 import { nextSequentialPaymentNumber } from "@/lib/salesEngine";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function POST(request: Request) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized || !auth.user) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+    const actorUsername = auth.user.username;
+
     const body = await request.json();
     const {
       customerId,
@@ -19,7 +30,6 @@ export async function POST(request: Request) {
       amount,
       paymentMethod,
       paymentAllocations,
-      receivedBy,
       notes,
       actionType,
     } = body;
@@ -84,7 +94,7 @@ export async function POST(request: Request) {
           referenceType: "DebtAdjustment",
           referenceId: adjustmentNumber,
           notes: notes || `Udhar / Balance adjustment added for ${customer.name}`,
-          createdBy: receivedBy || "system",
+          createdBy: actorUsername,
         },
         isTxActive ? session : undefined
       );
@@ -144,7 +154,7 @@ export async function POST(request: Request) {
         paymentMethod: alloc.method,
         amount: alloc.amount,
         referenceNumber: alloc.referenceNumber,
-        receivedBy: receivedBy || "system",
+        receivedBy: actorUsername,
         notes: notes || `Customer Khata Settlement for ${customer.name}`,
         status: "PAID",
       });
@@ -166,7 +176,7 @@ export async function POST(request: Request) {
         referenceType: "Payment",
         referenceId: createdPayments[0].paymentNumber,
         notes: notes || `Customer Khata Settlement for ${customer.name}`,
-        createdBy: receivedBy || "system",
+        createdBy: actorUsername,
       },
       isTxActive ? session : undefined
     );
@@ -179,14 +189,14 @@ export async function POST(request: Request) {
     if (cashPortion > 0 && location) {
       const activeCashSession = await findOrAutoOpenCashSession(
         location._id.toString(),
-        receivedBy || "system"
+        actorUsername
       );
       if (activeCashSession) {
         await recordCashMovement(
           {
             sessionId: activeCashSession._id.toString(),
             locationId: location._id.toString(),
-            cashier: receivedBy || "system",
+            cashier: actorUsername,
             type: "CASH_SALE",
             amount: cashPortion,
             direction: "IN",
@@ -219,7 +229,7 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to process customer ledger payment." },
+      { success: false, error: safeServerError("POST /api/customers/ledger-payment", error, "Failed to process customer ledger payment.") },
       { status: 500 }
     );
   }

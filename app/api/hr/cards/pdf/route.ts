@@ -3,14 +3,26 @@ import { dbConnect } from "@/lib/db";
 import { EmployeeCard } from "@/models/EmployeeCard";
 import "@/models/Employee";
 import { HRSettings } from "@/models/HRSettings";
+import { verifyRole } from "@/lib/auth/rbac";
+import { escapeHtml, escapeJsString, sanitizeImageUrl, safeServerError } from "@/lib/security";
 import fs from "fs";
 import path from "path";
 import cp from "child_process";
 import os from "os";
 
 export async function GET(req: NextRequest) {
+  let tempHtml = "";
+  let tempPdf = "";
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "HR", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const cardUid = searchParams.get("cardUid");
 
@@ -30,10 +42,18 @@ export async function GET(req: NextRequest) {
     }
 
     const emp = (card as any).employee;
-    const empName = (emp?.name || "STAFF").toUpperCase();
-    const empCode = emp?.employeeCode || "EMP-000";
-    const designation = (emp?.designation || "STAFF").toUpperCase();
-    const photoUrl = emp?.photoUrl || "";
+    const empNameRaw = (emp?.name || "STAFF").toUpperCase();
+    const empCodeRaw = String(emp?.employeeCode || "EMP-000");
+    const designationRaw = (emp?.designation || "STAFF").toUpperCase();
+    const safePhotoUrl = sanitizeImageUrl(emp?.photoUrl || "");
+
+    const empName = escapeHtml(empNameRaw);
+    const empCode = escapeHtml(empCodeRaw);
+    const designation = escapeHtml(designationRaw);
+    const safeCardUidHtml = escapeHtml(card.cardUid);
+    const safeCardUidJs = escapeJsString(card.cardUid);
+    const safeFilenameCode = empCodeRaw.replace(/[^A-Za-z0-9_-]/g, "");
+    const safeFilenameUid = String(card.cardUid || "").replace(/[^A-Za-z0-9_-]/g, "");
 
     const issueDate = card.issueDate ? new Date(card.issueDate) : new Date();
     const issueDateStr = issueDate.toLocaleDateString("en-PK", {
@@ -66,23 +86,24 @@ export async function GET(req: NextRequest) {
     const frontBgB64 = fs.readFileSync(path.resolve("public/card/front-bg.png")).toString("base64");
     const backBgB64 = fs.readFileSync(path.resolve("public/card/back-bg.png")).toString("base64");
 
-    // Fetch dynamic signature from MongoDB HRSettings, fallback to file
-    let signB64 = "";
+    // Fetch dynamic signature from MongoDB HRSettings, fallback to private file (never public/)
+    let signDataUrl = "";
     let signatoryTitle = "AUTHORIZED SIGN";
     try {
       const hrSettings = await HRSettings.findOne({ key: "HR_CARD_SETTINGS" }).lean();
       if (hrSettings?.signatureDataUrl) {
-        signB64 = hrSettings.signatureDataUrl.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
+        signDataUrl = sanitizeImageUrl(hrSettings.signatureDataUrl);
       }
       if (hrSettings?.signatoryTitle) {
-        signatoryTitle = hrSettings.signatoryTitle.toUpperCase();
+        signatoryTitle = escapeHtml(String(hrSettings.signatoryTitle).toUpperCase());
       }
     } catch (e) {
       console.warn("Could not load dynamic HR signature:", e);
     }
 
-    if (!signB64 && fs.existsSync(path.resolve("public/card/admin-signature.png"))) {
-      signB64 = fs.readFileSync(path.resolve("public/card/admin-signature.png")).toString("base64");
+    if (!signDataUrl && fs.existsSync(path.resolve("private/card/admin-signature.png"))) {
+      const b64 = fs.readFileSync(path.resolve("private/card/admin-signature.png")).toString("base64");
+      signDataUrl = `data:image/png;base64,${b64}`;
     }
 
     const printHtml = `<!DOCTYPE html>
@@ -182,8 +203,8 @@ export async function GET(req: NextRequest) {
       <div class="angled-frame-outer shrink-0" style="width: 34mm; height: 46.8mm;">
         <div class="angled-frame-inner">
           ${
-            photoUrl
-              ? `<img src="${photoUrl}" alt="${empName}" class="w-full h-full object-cover block" />`
+            safePhotoUrl
+              ? `<img src="${escapeHtml(safePhotoUrl)}" alt="${empName}" class="w-full h-full object-cover block" />`
               : `<div class="w-full h-full bg-rose-950/85 border border-rose-500/70 flex flex-col items-center justify-center p-1 text-center">
                   <span class="text-[4.5pt] font-black uppercase text-rose-300 leading-tight">NO PHOTO</span>
                   <span class="text-[3.8pt] font-black uppercase text-rose-400 leading-none mt-0.5">PRINT BLOCKED</span>
@@ -255,7 +276,7 @@ export async function GET(req: NextRequest) {
 
       <div class="flex flex-col items-center">
         <div class="bg-white/5 rounded-xs flex items-center justify-center p-0.5" style="width: 15mm; height: 7.2mm; border: 0.3mm solid rgba(255, 255, 255, 0.45); overflow: hidden;">
-          ${signB64 ? `<img src="data:image/png;base64,${signB64}" alt="Admin Sign" style="width: 100%; height: 100%; object-fit: contain;" />` : ''}
+          ${signDataUrl ? `<img src="${escapeHtml(signDataUrl)}" alt="Admin Sign" style="width: 100%; height: 100%; object-fit: contain;" />` : ''}
         </div>
         <span class="text-[4.5pt] font-black uppercase tracking-wider text-slate-300 mt-0.5">${signatoryTitle}</span>
       </div>
@@ -268,13 +289,13 @@ export async function GET(req: NextRequest) {
       </div>
       <svg id="back-barcode" class="w-full max-h-[4.5mm] overflow-visible"></svg>
       <div class="font-mono text-[5.5pt] font-black tracking-widest text-slate-950 leading-none mt-0.5">
-        ${card.cardUid}
+        ${safeCardUidHtml}
       </div>
     </div>
   </div>
 
   <script>
-    JsBarcode("#back-barcode", "${card.cardUid}", {
+    JsBarcode("#back-barcode", ${safeCardUidJs}, {
       format: "CODE128",
       width: 1.4,
       height: 14,
@@ -288,15 +309,16 @@ export async function GET(req: NextRequest) {
 </html>`;
 
     // Try generating PDF with headless Edge / Chrome
-    const tempHtml = path.join(os.tmpdir(), `temp_card_${cardUid}.html`);
-    const tempPdf = path.join(os.tmpdir(), `temp_card_${cardUid}.pdf`);
-    fs.writeFileSync(tempHtml, printHtml, "utf8");
+    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    tempHtml = path.join(os.tmpdir(), `temp_card_${safeFilenameUid}_${uniqueSuffix}.html`);
+    tempPdf = path.join(os.tmpdir(), `temp_card_${safeFilenameUid}_${uniqueSuffix}.pdf`);
 
     const edgePath = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
     const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
     const browserPath = fs.existsSync(edgePath) ? edgePath : fs.existsSync(chromePath) ? chromePath : null;
 
     if (browserPath) {
+      fs.writeFileSync(tempHtml, printHtml, "utf8");
       try {
         cp.execFileSync(
           browserPath,
@@ -313,16 +335,11 @@ export async function GET(req: NextRequest) {
 
         if (fs.existsSync(tempPdf)) {
           const pdfBuffer = fs.readFileSync(tempPdf);
-          try {
-            fs.unlinkSync(tempHtml);
-            fs.unlinkSync(tempPdf);
-          } catch {}
-
           return new NextResponse(pdfBuffer, {
             status: 200,
             headers: {
               "Content-Type": "application/pdf",
-              "Content-Disposition": `attachment; filename="ID_CARD_${empCode}_${cardUid}.pdf"`,
+              "Content-Disposition": `attachment; filename="ID_CARD_${safeFilenameCode}_${safeFilenameUid}.pdf"`,
             },
           });
         }
@@ -331,16 +348,26 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Fallback: If no local chromium binary, return the printable HTML
+    // Fallback: If no local chromium binary, return the sanitized printable HTML
     return new NextResponse(printHtml, {
       status: 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to generate card PDF" },
+      { success: false, error: safeServerError("GET /api/hr/cards/pdf", error, "Failed to generate card PDF.") },
       { status: 500 }
     );
+  } finally {
+    try {
+      if (tempHtml && fs.existsSync(tempHtml)) fs.unlinkSync(tempHtml);
+    } catch {}
+    try {
+      if (tempPdf && fs.existsSync(tempPdf)) fs.unlinkSync(tempPdf);
+    } catch {}
   }
 }
 

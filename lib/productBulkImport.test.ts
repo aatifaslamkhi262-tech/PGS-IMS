@@ -83,12 +83,12 @@ describe("Bulk Product Import Status Separation & Validation Business Rules", ()
     expect(row.productStatus).not.toEqual(row.status);
   });
 
-  it("9. Template and Report Excel generation utilities produce valid buffers", () => {
-    const templateBuf = generateExcelTemplateBuffer();
+  it("9. Template and Report Excel generation utilities produce valid buffers", async () => {
+    const templateBuf = await generateExcelTemplateBuffer();
     expect(templateBuf).toBeDefined();
     expect(templateBuf.length).toBeGreaterThan(0);
 
-    const reportBuf = generateReportExcelBuffer([
+    const reportBuf = await generateReportExcelBuffer([
       { rowNumber: 2, name: "Spider-Man 2", status: "Imported", reason: "OK", sku: "SKU123", barcode: "BC123" },
     ]);
     expect(reportBuf).toBeDefined();

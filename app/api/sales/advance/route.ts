@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { dbConnect } from "@/lib/db";
 import { Sale } from "@/models/Sale";
 import { Payment } from "@/models/Payment";
+import { Customer } from "@/models/Customer";
 import { Location } from "@/models/Location";
 import { User } from "@/models/User";
 import { createSaleInput, completeSale, generatePaymentNumber } from "@/lib/salesEngine";
@@ -16,6 +17,7 @@ import { lockIdempotencyKey, completeIdempotencyKey, failIdempotencyKey } from "
 
 export async function POST(request: Request) {
   let idempotencyKeyHeader = "";
+  let idempotencyUserId = "";
   let createdSaleId: string | null = null;
   try {
     await dbConnect();
@@ -23,12 +25,19 @@ export async function POST(request: Request) {
     if (!auth.authorized || !auth.user) {
       return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     }
+    idempotencyUserId = auth.user.userId;
 
     const body = await request.json();
     idempotencyKeyHeader = request.headers.get("x-idempotency-key") || body.idempotencyKey || "";
 
     if (idempotencyKeyHeader) {
-      const lockRes = await lockIdempotencyKey(idempotencyKeyHeader, body, "/api/sales/advance");
+      const lockRes = await lockIdempotencyKey(
+        idempotencyKeyHeader,
+        body,
+        "/api/sales/advance",
+        24,
+        idempotencyUserId
+      );
       if (lockRes.isDuplicate) {
         return NextResponse.json(
           lockRes.responseBody || { success: false, error: lockRes.error },
@@ -54,6 +63,20 @@ export async function POST(request: Request) {
       createdBy,
     } = body;
 
+    // Reject negative or non-finite payment allocations explicitly
+    if (Array.isArray(paymentAllocations)) {
+      for (const rawAlloc of paymentAllocations) {
+        const amt = Number(rawAlloc?.amount);
+        if (!Number.isFinite(amt) || amt < 0) {
+          if (idempotencyKeyHeader) await failIdempotencyKey(idempotencyKeyHeader, "/api/sales/advance", idempotencyUserId);
+          return NextResponse.json(
+            { success: false, error: "Payment allocation amounts must be valid non-negative numbers." },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
     const cleanAllocations: Array<{
       method: "CASH" | "CARD" | "BANK_TRANSFER" | "ONLINE_GATEWAY" | "COD" | "CUSTOMER_ADVANCE" | "EXCHANGE_CREDIT";
       amount: number;
@@ -74,8 +97,13 @@ export async function POST(request: Request) {
         : [];
 
     const advAmt = cleanAllocations.reduce((sum, a) => sum + a.amount, 0);
+    const customerAdvanceUsed = cleanAllocations
+      .filter((a) => a.method === "CUSTOMER_ADVANCE")
+      .reduce((sum, a) => sum + a.amount, 0);
+    const freshDepositAmt = Math.max(0, Math.round((advAmt - customerAdvanceUsed) * 100) / 100);
+
     if (!advAmt || advAmt <= 0 || cleanAllocations.length === 0) {
-      if (idempotencyKeyHeader) await failIdempotencyKey(idempotencyKeyHeader);
+      if (idempotencyKeyHeader) await failIdempotencyKey(idempotencyKeyHeader, "/api/sales/advance", idempotencyUserId);
       return NextResponse.json(
         { success: false, error: "Advance down-payment amount must be greater than 0." },
         { status: 400 }
@@ -193,6 +221,20 @@ export async function POST(request: Request) {
 
       const targetCustId = txSale.customer ? txSale.customer.toString() : customerId;
 
+      // Validate existing customer advance balance when CUSTOMER_ADVANCE is applied
+      if (customerAdvanceUsed > 0) {
+        if (!targetCustId) {
+          throw new Error("A registered customer account is required to apply CUSTOMER_ADVANCE.");
+        }
+        const custDoc = await Customer.findById(targetCustId).session(session);
+        const availableAdv = Number(custDoc?.advanceBalance || 0);
+        if (!custDoc || availableAdv + 0.01 < customerAdvanceUsed) {
+          throw new Error(
+            `Insufficient customer advance balance. Available: Rs. ${availableAdv.toLocaleString()}, Requested: Rs. ${customerAdvanceUsed.toLocaleString()}.`
+          );
+        }
+      }
+
       const activeCashSession = cleanAllocations.some((a) => a.method === "CASH")
         ? (await CashSession.findOne({
             location: locationId,
@@ -251,13 +293,14 @@ export async function POST(request: Request) {
         }
       }
 
-      // 4. Record Customer Ledger Advance Deposit (total advance paid)
-      if (targetCustId) {
+      // 4. Record Customer Ledger Advance Deposit ONLY for newly deposited funds
+      // (CUSTOMER_ADVANCE slices are already in customer.advanceBalance — never double-credit!)
+      if (targetCustId && freshDepositAmt > 0) {
         await recordCustomerLedgerEntry(
           {
             customerId: targetCustId,
             type: "ADVANCE_DEPOSIT",
-            amount: advAmt,
+            amount: freshDepositAmt,
             referenceType: "Payment",
             referenceId: createdPayments[0]?.paymentNumber || txSale.saleNumber,
             notes: `Advance Down-Payment for Booking #${txSale.saleNumber}`,
@@ -321,13 +364,17 @@ export async function POST(request: Request) {
         receiptData,
       },
     };
-    if (idempotencyKeyHeader) await completeIdempotencyKey(idempotencyKeyHeader, 200, respData);
+    if (idempotencyKeyHeader) {
+      await completeIdempotencyKey(idempotencyKeyHeader, 200, respData, "/api/sales/advance", idempotencyUserId);
+    }
     return NextResponse.json(respData);
   } catch (error: any) {
     if (createdSaleId) {
       await Sale.deleteOne({ _id: createdSaleId, status: { $ne: "COMPLETED" } }).catch(() => {});
     }
-    if (idempotencyKeyHeader) await failIdempotencyKey(idempotencyKeyHeader);
+    if (idempotencyKeyHeader) {
+      await failIdempotencyKey(idempotencyKeyHeader, "/api/sales/advance", idempotencyUserId).catch(() => {});
+    }
     return NextResponse.json(
       { success: false, error: error.message || "Failed to create advance booking." },
       { status: 500 }

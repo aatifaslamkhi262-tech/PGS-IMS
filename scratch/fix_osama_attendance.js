@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
-const uri = 'mongodb+srv://aatifaslamkhi262_db_user:d6NVyVP7vDn5vfd5@pgsgameshop.zkl5dcb.mongodb.net/pgs-ims?retryWrites=true&w=majority';
+const uri = process.env.MONGO_URI;
+if (!uri) {
+  console.error('ERROR: MONGO_URI environment variable is required.');
+  process.exit(1);
+}
 
 async function run() {
   await mongoose.connect(uri);

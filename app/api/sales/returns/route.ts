@@ -256,8 +256,8 @@ export async function POST(request: Request) {
           : `Return against Invoice ${originalSale?.saleNumber || ""} (${condition})`,
         beforeQuantity: beforeQty,
         afterQuantity: afterQty,
-        performedBy: processedBy || auth.user?.username || "system",
-        createdBy: processedBy || auth.user?.username || "system",
+        performedBy: auth.user?.username || "system",
+        createdBy: auth.user?.username || "system",
       });
 
       if (isTxActive) {
@@ -364,8 +364,8 @@ export async function POST(request: Request) {
             : `Exchange Replacement Issue against Invoice ${originalSale?.saleNumber || ""}`,
           beforeQuantity: (deductRes.remainingQty || 0) + repQty,
           afterQuantity: deductRes.remainingQty || 0,
-          performedBy: processedBy || auth.user?.username || "system",
-          createdBy: processedBy || auth.user?.username || "system",
+          performedBy: auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
         });
 
         if (isTxActive) {
@@ -516,8 +516,8 @@ export async function POST(request: Request) {
           netProfit: exchangeNetProfit,
           status: "COMPLETED",
           notes: notes || (action === "RENTAL_SWAP" ? "Rental Deposit Return & Exchange Swap" : "Invoice Return Exchange"),
-          createdBy: processedBy || auth.user?.username || "system",
-          completedBy: processedBy || auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
+          completedBy: auth.user?.username || "system",
           completedAt: new Date(),
         });
 
@@ -540,7 +540,7 @@ export async function POST(request: Request) {
             amount: netDifference,
             paymentMethod: chosenPaymentMethod,
             status: "PAID",
-            receivedBy: processedBy || auth.user?.username || "system",
+            receivedBy: auth.user?.username || "system",
             notes: `Exchange / Trade-In top-up payment (${returnTxNumber})`,
           });
           if (isTxActive) {
@@ -573,7 +573,7 @@ export async function POST(request: Request) {
               referenceType: "Return",
               referenceId: returnTxNumber,
               notes: `Rental Usage Fee Deducted (${returnTxNumber})`,
-              createdBy: processedBy || auth.user?.username || "system",
+              createdBy: auth.user?.username || "system",
             },
             isTxActive ? session : undefined
           );
@@ -588,7 +588,7 @@ export async function POST(request: Request) {
               referenceType: "Payment",
               referenceId: returnTxNumber,
               notes: `Rental Swap Additional Top-Up Deposit (${returnTxNumber})`,
-              createdBy: processedBy || auth.user?.username || "system",
+              createdBy: auth.user?.username || "system",
             },
             isTxActive ? session : undefined
           );
@@ -603,7 +603,7 @@ export async function POST(request: Request) {
               referenceType: "Payment",
               referenceId: returnTxNumber,
               notes: `Rental Swap Net Top-Up Collection (${returnTxNumber})`,
-              createdBy: processedBy || auth.user?.username || "system",
+              createdBy: auth.user?.username || "system",
             },
             isTxActive ? session : undefined
           );
@@ -624,7 +624,7 @@ export async function POST(request: Request) {
                 referenceType: "Return",
                 referenceId: returnTxNumber,
                 notes: `Rental Security Deposit Refund Paid (${chosenPaymentMethod} - ${returnTxNumber})`,
-                createdBy: processedBy || auth.user?.username || "system",
+                createdBy: auth.user?.username || "system",
               },
               isTxActive ? session : undefined
             );
@@ -639,7 +639,7 @@ export async function POST(request: Request) {
             referenceType: "Return",
             referenceId: returnTxNumber,
             notes: `Returned items against Invoice ${originalSale?.saleNumber || ""}`,
-            createdBy: processedBy || auth.user?.username || "system",
+            createdBy: auth.user?.username || "system",
           },
           isTxActive ? session : undefined
         );
@@ -653,7 +653,7 @@ export async function POST(request: Request) {
               referenceType: "Exchange",
               referenceId: returnTxNumber,
               notes: `Replacement items for ${returnTxNumber}`,
-              createdBy: processedBy || auth.user?.username || "system",
+              createdBy: auth.user?.username || "system",
             },
             isTxActive ? session : undefined
           );
@@ -670,7 +670,7 @@ export async function POST(request: Request) {
                 referenceType: "Exchange",
                 referenceId: returnTxNumber,
                 notes: `Exchange net top-up payment for ${returnTxNumber}`,
-                createdBy: processedBy || auth.user?.username || "system",
+                createdBy: auth.user?.username || "system",
               },
               isTxActive ? session : undefined
             );
@@ -692,7 +692,7 @@ export async function POST(request: Request) {
                 referenceType: "Return",
                 referenceId: returnTxNumber,
                 notes: `Sales Return Net Refund Paid (${chosenPaymentMethod} - ${returnTxNumber})`,
-                createdBy: processedBy || auth.user?.username || "system",
+                createdBy: auth.user?.username || "system",
               },
               isTxActive ? session : undefined
             );
@@ -777,7 +777,7 @@ export async function POST(request: Request) {
           totalRentRealized: 0,
           status: "ACTIVE",
           notes: `Game CD Swap Replacement for ${returnTxNumber}`,
-          createdBy: processedBy || auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
         });
 
         if (isTxActive) await newRentalBooking.save({ session });
@@ -786,7 +786,7 @@ export async function POST(request: Request) {
     }
 
     // Physical Cash / Online Drawer Movements (Syncs Return/Exchange Collections & Refunds with Diary)
-    const actorUsername = processedBy || auth.user?.username || "system";
+    const actorUsername = auth.user?.username || "system";
     const chosenPaymentMethod = paymentMethod || "CASH";
     const isStoreCreditOnly =
       chosenPaymentMethod === "STORE_CREDIT" || chosenPaymentMethod === "CUSTOMER_ADVANCE";
@@ -886,7 +886,7 @@ export async function POST(request: Request) {
           replacementTotalValue,
           netDifference,
           settlementStatus,
-          processedBy: processedBy || auth.user?.username || "system",
+          processedBy: auth.user?.username || "system",
           returnedItems: processedReturns,
           replacementItems: processedReplacements,
           securityDepositPaid: secDepositPaid,

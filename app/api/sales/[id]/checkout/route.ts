@@ -2,11 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { completeSale } from "@/lib/salesEngine";
 import { verifyRole } from "@/lib/auth/rbac";
+import {
+  lockIdempotencyKey,
+  completeIdempotencyKey,
+  failIdempotencyKey,
+} from "@/lib/idempotencyEngine";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  let idempotencyKey = "";
+  let idempotencyEndpoint = "";
+  let idempotencyUserId = "";
   try {
     await dbConnect();
     const auth = await verifyRole(["Admin", "Warehouse", "Accountant"]);
@@ -18,7 +26,30 @@ export async function POST(
     const body = await req.json();
     const { paymentAllocations, priceAdjustment, notes, itemSerials } = body;
 
+    idempotencyKey = req.headers.get("x-idempotency-key") || body.idempotencyKey || "";
+    idempotencyEndpoint = `/api/sales/${id}/checkout`;
+    idempotencyUserId = auth.user.userId;
+
+    if (idempotencyKey) {
+      const lockRes = await lockIdempotencyKey(
+        idempotencyKey,
+        body,
+        idempotencyEndpoint,
+        24,
+        idempotencyUserId
+      );
+      if (lockRes.isDuplicate) {
+        return NextResponse.json(
+          lockRes.responseBody || { success: false, error: lockRes.error },
+          { status: lockRes.statusCode || 409 }
+        );
+      }
+    }
+
     if (!paymentAllocations || !Array.isArray(paymentAllocations)) {
+      if (idempotencyKey) {
+        await failIdempotencyKey(idempotencyKey, idempotencyEndpoint, idempotencyUserId);
+      }
       return NextResponse.json({ success: false, error: "Payment allocations must be an array." }, { status: 400 });
     }
 
@@ -71,7 +102,7 @@ export async function POST(
       })),
     };
 
-    return NextResponse.json({
+    const responsePayload = {
       success: true,
       message: result.alreadyCompleted
         ? "Sale was already completed."
@@ -79,8 +110,23 @@ export async function POST(
       data: result.sale,
       invoice: result.invoice,
       receiptData,
-    });
+    };
+
+    if (idempotencyKey) {
+      await completeIdempotencyKey(
+        idempotencyKey,
+        200,
+        responsePayload,
+        idempotencyEndpoint,
+        idempotencyUserId
+      );
+    }
+
+    return NextResponse.json(responsePayload);
   } catch (error: any) {
+    if (idempotencyKey) {
+      await failIdempotencyKey(idempotencyKey, idempotencyEndpoint, idempotencyUserId).catch(() => {});
+    }
     return NextResponse.json(
       { success: false, error: error.message || "Failed to complete sale checkout." },
       { status: 500 }

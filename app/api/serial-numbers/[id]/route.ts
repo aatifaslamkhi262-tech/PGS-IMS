@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { SerialNumber } from "@/models/SerialNumber";
 import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function GET(
   req: NextRequest,
@@ -63,7 +64,7 @@ export async function GET(
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch serial number" },
+      { success: false, error: safeServerError("GET /api/serial-numbers/[id]", error, "Failed to fetch serial number.") },
       { status: 500 }
     );
   }
@@ -75,6 +76,10 @@ export async function PUT(
 ) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const { id } = await params;
     const body = await req.json();
 
@@ -136,7 +141,7 @@ export async function PUT(
     return NextResponse.json({ success: true, data: updatedSerial });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update serial number" },
+      { success: false, error: safeServerError("PUT /api/serial-numbers/[id]", error, "Failed to update serial number.") },
       { status: 500 }
     );
   }
@@ -148,6 +153,10 @@ export async function DELETE(
 ) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const { id } = await params;
 
     const serialNumber = await SerialNumber.findById(id);
@@ -171,7 +180,7 @@ export async function DELETE(
     return NextResponse.json({ success: true, message: "Serial number deleted successfully" });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to delete serial number" },
+      { success: false, error: safeServerError("DELETE /api/serial-numbers/[id]", error, "Failed to delete serial number.") },
       { status: 500 }
     );
   }

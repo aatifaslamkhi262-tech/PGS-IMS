@@ -15,24 +15,27 @@ describe("PGS-IMS Comprehensive Architecture & Financial Rule Test Suite", () =>
   });
 
   describe("1. Idempotency Engine Lock & Protection Rules", () => {
-    it("should allow first request with unique key", async () => {
-      vi.spyOn(IdempotencyKey, "findOne").mockResolvedValue(null);
-      vi.spyOn(IdempotencyKey, "findOneAndUpdate").mockResolvedValue({} as any);
+    it("should allow first request with unique key via atomic insert", async () => {
+      vi.spyOn(IdempotencyKey, "create").mockResolvedValue({} as any);
 
       const payload = { locationId: "loc-1", total: 5000 };
       const res = await lockIdempotencyKey("KEY-100", payload, "/api/sales");
       expect(res.isDuplicate).toBe(false);
     });
 
-    it("should block duplicate request with same key while PROCESSING", async () => {
+    it("should block duplicate request with same key while PROCESSING (E11000)", async () => {
       const payload = { locationId: "loc-1", total: 5000 };
       const crypto = await import("crypto");
       const hash = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 
+      const dupErr: any = new Error("E11000 duplicate key error");
+      dupErr.code = 11000;
+      vi.spyOn(IdempotencyKey, "create").mockRejectedValue(dupErr);
       vi.spyOn(IdempotencyKey, "findOne").mockResolvedValue({
-        key: "KEY-101",
+        key: "/api/sales::KEY-101",
         requestHash: hash,
         status: "PROCESSING",
+        startedAt: new Date(),
       } as any);
 
       const secondRes = await lockIdempotencyKey("KEY-101", payload, "/api/sales");
@@ -48,10 +51,14 @@ describe("PGS-IMS Comprehensive Architecture & Financial Rule Test Suite", () =>
       const crypto = await import("crypto");
       const hash1 = crypto.createHash("sha256").update(JSON.stringify(payload1)).digest("hex");
 
+      const dupErr: any = new Error("E11000 duplicate key error");
+      dupErr.code = 11000;
+      vi.spyOn(IdempotencyKey, "create").mockRejectedValue(dupErr);
       vi.spyOn(IdempotencyKey, "findOne").mockResolvedValue({
-        key: "KEY-102",
+        key: "/api/sales::KEY-102",
         requestHash: hash1,
         status: "PROCESSING",
+        startedAt: new Date(),
       } as any);
 
       const mismatchRes = await lockIdempotencyKey("KEY-102", payload2, "/api/sales");
@@ -65,8 +72,11 @@ describe("PGS-IMS Comprehensive Architecture & Financial Rule Test Suite", () =>
       const crypto = await import("crypto");
       const hash = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 
+      const dupErr: any = new Error("E11000 duplicate key error");
+      dupErr.code = 11000;
+      vi.spyOn(IdempotencyKey, "create").mockRejectedValue(dupErr);
       vi.spyOn(IdempotencyKey, "findOne").mockResolvedValue({
-        key: "KEY-103",
+        key: "/api/sales::KEY-103",
         requestHash: hash,
         status: "COMPLETED",
         statusCode: 200,

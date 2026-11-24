@@ -30,7 +30,7 @@ export async function PATCH(
     const body = await request.json();
     const { action, returnedItemIds, customRentFee, topUpAmount, paymentMethod, notes, processedBy } = body;
     const chosenMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "ONLINE_GATEWAY" = paymentMethod || "CASH";
-    const actorUsername = processedBy || auth.user?.username || "system";
+    const actorUsername = auth.user?.username || "system";
 
     const booking = await RentalBooking.findById(id);
     if (!booking) {
@@ -146,8 +146,8 @@ export async function PATCH(
           reason: `Rental Return Intake (${diffDays} days rental @ Rs. ${item.perDayRate}/day = Rs. ${rentFee})`,
           beforeQuantity,
           afterQuantity,
-          performedBy: processedBy || auth.user?.username || "system",
-          createdBy: processedBy || auth.user?.username || "system",
+          performedBy: auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
         });
 
         if (isTxActive) {
@@ -228,8 +228,8 @@ export async function PATCH(
           netProfit: totalAccruedRentRealized,
           status: "COMPLETED",
           notes: notes || `Realized Rental Revenue for ${booking.bookingNumber}`,
-          createdBy: processedBy || auth.user?.username || "system",
-          completedBy: processedBy || auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
+          completedBy: auth.user?.username || "system",
           completedAt: new Date(),
         });
 
@@ -375,7 +375,7 @@ export async function PATCH(
         date: new Date(),
         amount: topUpVal,
         notes: notes || "Deposit Top-Up",
-        addedBy: processedBy || auth.user?.username || "system",
+        addedBy: auth.user?.username || "system",
       });
 
       if (isTxActive) {

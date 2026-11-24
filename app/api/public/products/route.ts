@@ -4,6 +4,7 @@ import { Product } from "@/models/Product";
 import { Location } from "@/models/Location";
 import "@/models/Category"; // Ensure Category model is registered for populate
 import mongoose from "mongoose";
+import { buildSafeRegex, clampPagination, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,9 +16,12 @@ export async function GET(req: NextRequest) {
     const brand = searchParams.get("brand") || "";
     const condition = searchParams.get("condition") || "";
     const inStockOnly = searchParams.get("inStockOnly") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get("limit") || "24", 10)));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = clampPagination(
+      searchParams.get("page"),
+      searchParams.get("limit"),
+      24,
+      100
+    );
 
     // 1. Identify Central Warehouse Location
     let warehouseLocation = await Location.findOne({ type: "Warehouse", active: true }).lean();
@@ -53,7 +57,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (brand) {
-      matchQuery.brand = new RegExp(brand.trim(), "i");
+      matchQuery.brand = buildSafeRegex(brand);
     }
 
     if (condition) {
@@ -243,7 +247,7 @@ export async function GET(req: NextRequest) {
     );
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch public products." },
+      { success: false, error: safeServerError("GET /api/public/products", error, "Failed to fetch public products.") },
       { status: 500 }
     );
   }

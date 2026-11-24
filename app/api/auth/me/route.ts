@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/auth/session";
+import { Types } from "mongoose";
+import { dbConnect } from "@/lib/db";
+import { User } from "@/models/User";
+import { getSession, deleteSession } from "@/lib/auth/session";
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
   try {
     const session = await getSession();
     if (!session) {
@@ -10,17 +13,39 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    let role = session.role;
+    let username = session.username;
+
+    if (Types.ObjectId.isValid(session.userId)) {
+      await dbConnect();
+      const dbUser = await User.findById(session.userId)
+        .select("active role username")
+        .lean();
+
+      if (!dbUser || !dbUser.active) {
+        await deleteSession().catch(() => {});
+        return NextResponse.json(
+          { success: false, error: "Account is deactivated. Please log in again." },
+          { status: 401 }
+        );
+      }
+
+      role = dbUser.role;
+      username = dbUser.username || session.username;
+    }
+
     return NextResponse.json({
       success: true,
       data: {
         userId: session.userId,
-        username: session.username,
-        role: session.role,
+        username,
+        role,
       },
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch session." },
+      { success: false, error: "Failed to fetch session." },
       { status: 500 }
     );
   }

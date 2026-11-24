@@ -3,6 +3,7 @@ import { dbConnect } from "@/lib/db";
 import { User } from "@/models/User";
 import { hashPassword } from "@/lib/auth/password";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
 
     const query: any = {};
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [{ username: searchRegex }, { name: searchRegex }];
     }
     if (role) {
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: users });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch users." },
+      { success: false, error: safeServerError("GET /api/users", error, "Failed to fetch users.") },
       { status: 500 }
     );
   }

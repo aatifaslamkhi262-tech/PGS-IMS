@@ -44,9 +44,10 @@ export async function GET(req: NextRequest) {
     if (status) query.status = status;
     if (employeeId) query.employee = employeeId;
     if (month) {
+      const safeMonth = month.trim().slice(0, 10).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       query.$or = [
-        { startDate: { $regex: `^${month}` } },
-        { endDate: { $regex: `^${month}` } },
+        { startDate: { $regex: `^${safeMonth}` } },
+        { endDate: { $regex: `^${safeMonth}` } },
       ];
     }
 

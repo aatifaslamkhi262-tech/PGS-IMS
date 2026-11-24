@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Product } from "@/models/Product";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
 
     const query: any = { isDeleted: false, active: true };
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [
         { name: searchRegex },
         { sku: searchRegex },

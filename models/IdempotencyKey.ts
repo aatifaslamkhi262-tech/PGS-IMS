@@ -2,6 +2,8 @@ import mongoose, { Schema, Document, Model } from "mongoose";
 
 export interface IIdempotencyKey extends Document {
   key: string;
+  rawKey?: string;
+  userId?: string;
   requestHash: string;
   endpoint: string;
   statusCode?: number;
@@ -18,6 +20,16 @@ const IdempotencyKeySchema: Schema = new Schema(
       type: String,
       required: true,
       unique: true,
+      index: true,
+      trim: true,
+    },
+    rawKey: {
+      type: String,
+      index: true,
+      trim: true,
+    },
+    userId: {
+      type: String,
       index: true,
       trim: true,
     },

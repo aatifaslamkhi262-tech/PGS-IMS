@@ -94,7 +94,7 @@ export function PremiumCR80Card({
   const roleTextColor = isRoleAdmin || isRoleManager ? "#ffffff" : "#0a0a0a";
 
   return (
-    <div className={`space-y-4 print:space-y-0 ${className}`}>
+    <div className={`space-y-4 p rint:space-y-0 ${className}`}>
       {/* Strict CR80 85.6mm x 54mm Print Styles & Fonts */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700;800&family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@700;800&display=swap');
@@ -363,12 +363,16 @@ export function PremiumCR80Card({
                   overflow: "hidden",
                 }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={signatureUrl || "/card/admin-signature.png"}
-                  alt="Admin Signature"
-                  className="w-full h-full object-contain"
-                />
+                {signatureUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={signatureUrl}
+                    alt="Admin Signature"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[4pt] text-slate-500 font-mono">NO SIGN</span>
+                )}
               </div>
               <span className="text-[4.5pt] font-black uppercase tracking-wider text-slate-300 mt-0.5">
                 {signatoryTitle}

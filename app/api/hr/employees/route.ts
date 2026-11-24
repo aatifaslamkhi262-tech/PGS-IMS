@@ -16,6 +16,7 @@ import {
 } from "@/lib/hr/crypto";
 import { calculateMonthlyTargetHours, getPKTTimeParts } from "@/lib/hr/attendanceEngine";
 import { recordHRAuditLog } from "@/lib/hr/auditLog";
+import { buildSafeRegex, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
 
     const query: any = {};
     if (search.trim()) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = buildSafeRegex(search);
       query.$or = [
         { name: regex },
         { employeeCode: regex },
@@ -373,10 +374,14 @@ export async function POST(req: NextRequest) {
       performedByName: auth.user?.username,
     });
 
-    return NextResponse.json({ success: true, data: created }, { status: 201 });
+    const safeCreated = created.toObject();
+    delete (safeCreated as any).pinHash;
+    delete (safeCreated as any).cnicEncrypted;
+
+    return NextResponse.json({ success: true, data: safeCreated }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create employee." },
+      { success: false, error: safeServerError("POST /api/hr/employees", error, "Failed to create employee.") },
       { status: 500 }
     );
   }

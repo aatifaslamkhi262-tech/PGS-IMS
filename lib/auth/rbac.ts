@@ -1,3 +1,6 @@
+import { Types } from "mongoose";
+import { dbConnect } from "@/lib/db";
+import { User } from "@/models/User";
 import { getSession, SessionPayload } from "./session";
 
 export interface AuthResult {
@@ -10,7 +13,8 @@ export interface AuthResult {
 
 /**
  * Server-side RBAC verification helper.
- * Validates session cryptographically and checks if the role is allowed.
+ * Validates session cryptographically, checks live account active/role status in DB
+ * (so deactivated/demoted staff lose access immediately), and verifies role permissions.
  */
 export async function verifyRole(allowedRoles: string[]): Promise<AuthResult> {
   const session = await getSession();
@@ -23,20 +27,45 @@ export async function verifyRole(allowedRoles: string[]): Promise<AuthResult> {
     };
   }
 
-  if (!allowedRoles.includes(session.role)) {
+  let effectiveUser: SessionPayload = session;
+
+  // Enforce real-time revocation & live role lookup from MongoDB
+  if (Types.ObjectId.isValid(session.userId)) {
+    await dbConnect();
+    const dbUser = await User.findById(session.userId)
+      .select("active role username")
+      .lean();
+
+    if (!dbUser || !dbUser.active) {
+      return {
+        authenticated: false,
+        authorized: false,
+        status: 401,
+        error: "Session revoked: user account is inactive or no longer exists.",
+      };
+    }
+
+    effectiveUser = {
+      ...session,
+      role: dbUser.role,
+      username: dbUser.username || session.username,
+    };
+  }
+
+  if (!allowedRoles.includes(effectiveUser.role)) {
     return {
       authenticated: true,
       authorized: false,
-      user: session,
+      user: effectiveUser,
       status: 403,
-      error: `Access Denied. Required roles: [${allowedRoles.join(", ")}]. Your role: ${session.role}`,
+      error: `Access Denied. Required roles: [${allowedRoles.join(", ")}]. Your role: ${effectiveUser.role}`,
     };
   }
 
   return {
     authenticated: true,
     authorized: true,
-    user: session,
+    user: effectiveUser,
     status: 200,
   };
 }

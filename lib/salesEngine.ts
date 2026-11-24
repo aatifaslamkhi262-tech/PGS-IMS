@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import mongoose, { Types, ClientSession } from "mongoose";
 import { dbConnect } from "@/lib/db";
 import { Sale, ISale, ISaleItem, CreationMode, SaleSource } from "@/models/Sale";
@@ -396,7 +397,7 @@ export async function completeSale(input: CompleteSaleInput) {
     throw new Error("Cannot complete a cancelled sale.");
   }
 
-  const attemptId = `ATT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const attemptId = `ATT-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
   const lockCutoff = new Date(Date.now() - 5 * 60 * 1000); // 5 mins stale cutoff
 
   const saleObjId = Types.ObjectId.isValid(input.saleId)
@@ -438,8 +439,14 @@ export async function completeSale(input: CompleteSaleInput) {
     session.startTransaction();
   } catch (txError: any) {
     session.endSession();
-    // Revert status from PROCESSING back to CHECKOUT
-    await Sale.findByIdAndUpdate(input.saleId, { status: existingSale.status });
+    // Guarded rollback: only revert if THIS attempt still holds the PROCESSING lock
+    await Sale.findOneAndUpdate(
+      { _id: saleObjId, status: "PROCESSING", processingAttemptId: attemptId },
+      {
+        $set: { status: existingSale.status },
+        $unset: { processingAttemptId: "", processingStartedAt: "" },
+      }
+    );
     throw new Error(
       `MongoDB transactions are unavailable on this server (${txError.message || "Standalone mode"}). Operations rejected (Fail-Closed Enforcement).`
     );
@@ -520,10 +527,37 @@ export async function completeSale(input: CompleteSaleInput) {
     }
 
     // 3. Verify Payment Allocations (including existing paid down-payments for advance bookings)
+    for (const alloc of input.paymentAllocations) {
+      const amt = Number(alloc?.amount);
+      if (!Number.isFinite(amt) || amt < 0) {
+        throw new Error("Payment allocation amounts must be valid non-negative numbers.");
+      }
+    }
+
     const existingPayments = await Payment.find({ sale: sale._id, status: "PAID" }).session(session);
     const existingPaidTotal = existingPayments.reduce((sum, p) => sum + Number(p.amount), 0);
     const totalAllocated = input.paymentAllocations.reduce((sum, p) => sum + Number(p.amount), 0);
+    const advanceAllocated = input.paymentAllocations
+      .filter((p) => p.method === "CUSTOMER_ADVANCE" && Number(p.amount) > 0)
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+    const freshAllocated = Math.max(0, Math.round((totalAllocated - advanceAllocated) * 100) / 100);
     const grandTotalPaid = totalAllocated + existingPaidTotal;
+
+    // Validate CUSTOMER_ADVANCE against the customer's actual uncommitted advanceBalance
+    if (advanceAllocated > 0) {
+      if (!sale.customer) {
+        throw new Error("A registered customer account is required to pay with CUSTOMER_ADVANCE.");
+      }
+      const advCustomer = await Customer.findById(sale.customer).session(session);
+      const totalCustomerAdvance = Number(advCustomer?.advanceBalance || 0);
+      // Existing advance down-payments on this sale are already backed by customer.advanceBalance
+      const uncommittedAdvance = Math.max(0, Math.round((totalCustomerAdvance - existingPaidTotal) * 100) / 100);
+      if (!advCustomer || uncommittedAdvance + 0.01 < advanceAllocated) {
+        throw new Error(
+          `Insufficient customer advance balance. Available: Rs. ${uncommittedAdvance.toLocaleString()}, Requested: Rs. ${advanceAllocated.toLocaleString()}.`
+        );
+      }
+    }
 
     if (grandTotalPaid < sale.totalAmount - 0.5) {
       throw new Error(
@@ -862,12 +896,14 @@ export async function completeSale(input: CompleteSaleInput) {
         );
       }
 
-      if (totalAllocated > 0) {
+      // Only post PAYMENT for newly collected funds (CASH/CARD/BANK/etc.) — NEVER for CUSTOMER_ADVANCE,
+      // because INVOICE above already consumed customer.advanceBalance!
+      if (freshAllocated > 0) {
         await recordCustomerLedgerEntry(
           {
             customerId: sale.customer.toString(),
             type: "PAYMENT",
-            amount: totalAllocated,
+            amount: freshAllocated,
             referenceType: "Payment",
             referenceId: invoiceNumber,
             notes: `Payment for Invoice ${invoiceNumber}`,
@@ -878,7 +914,11 @@ export async function completeSale(input: CompleteSaleInput) {
       }
     }
 
-    // 10. Mark Sale COMPLETED
+    // 10. Verify lock ownership and mark Sale COMPLETED
+    if (sale.processingAttemptId && sale.processingAttemptId !== attemptId) {
+      throw new Error("Sale checkout lock was superseded by another worker.");
+    }
+
     sale.status = "COMPLETED";
     sale.totalPaid = grandTotalPaid;
     sale.balanceDue = Math.max(0, sale.totalAmount - grandTotalPaid);
@@ -901,11 +941,22 @@ export async function completeSale(input: CompleteSaleInput) {
 
     return { alreadyCompleted: false, sale, invoice };
   } catch (error: any) {
-    await session.abortTransaction();
+    try {
+      await session.abortTransaction();
+    } catch {
+      // Ignore secondary abort errors so original error and guarded rollback proceed
+    }
     session.endSession();
 
-    // Revert status from PROCESSING back to CHECKOUT
-    await Sale.findByIdAndUpdate(input.saleId, { status: existingSale.status });
+    // Guarded rollback: ONLY revert status if THIS worker still holds the PROCESSING lock
+    // (never revert a sale that another worker has already COMPLETED!)
+    await Sale.findOneAndUpdate(
+      { _id: saleObjId, status: "PROCESSING", processingAttemptId: attemptId },
+      {
+        $set: { status: existingSale.status },
+        $unset: { processingAttemptId: "", processingStartedAt: "" },
+      }
+    );
     throw error;
   }
 }

@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { dbConnect } from "@/lib/db";
 import { Product } from "@/models/Product";
 import { Category } from "@/models/Category";
@@ -155,14 +155,62 @@ export function findSuggestedProductGroup(
 }
 
 /**
- * Parses raw Excel buffer into JavaScript objects
+ * Safely extracts primitive cell value from an ExcelJS cell
  */
-export function parseExcelBuffer(buffer: Buffer): ExcelRowRaw[] {
-  const workbook = XLSX.read(buffer, { type: "buffer" });
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) return [];
-  const worksheet = workbook.Sheets[firstSheetName];
-  return XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+function extractCellValue(value: ExcelJS.CellValue): string | number | boolean {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "object") {
+    if ("result" in value && value.result !== undefined && value.result !== null) {
+      return extractCellValue(value.result as ExcelJS.CellValue);
+    }
+    if ("richText" in value && Array.isArray(value.richText)) {
+      return value.richText.map((part) => part.text || "").join("");
+    }
+    if ("text" in value && typeof value.text === "string") {
+      return value.text;
+    }
+  }
+  return String(value);
+}
+
+/**
+ * Parses raw Excel (.xlsx) buffer into JavaScript objects using ExcelJS (replaces vulnerable xlsx@0.18.5)
+ */
+export async function parseExcelBuffer(buffer: Buffer): Promise<ExcelRowRaw[]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  const worksheet = workbook.worksheets[0];
+  if (!worksheet || worksheet.rowCount < 2) return [];
+
+  const headerRow = worksheet.getRow(1);
+  const headers: string[] = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    headers[colNumber] = String(extractCellValue(cell.value)).trim();
+  });
+
+  const rows: ExcelRowRaw[] = [];
+  for (let r = 2; r <= worksheet.rowCount; r++) {
+    const row = worksheet.getRow(r);
+    const obj: ExcelRowRaw = {};
+    let hasAnyValue = false;
+    for (let col = 1; col < headers.length; col++) {
+      const key = headers[col];
+      if (!key) continue;
+      const val = extractCellValue(row.getCell(col).value);
+      obj[key] = val;
+      if (val !== "" && val !== null && val !== undefined) {
+        hasAnyValue = true;
+      }
+    }
+    if (hasAnyValue) {
+      rows.push(obj);
+    }
+  }
+  return rows;
 }
 
 /**
@@ -520,7 +568,7 @@ export async function executeBulkImport(validRows: ValidatedRow[]): Promise<{
 /**
  * Generates downloadable Excel template buffer
  */
-export function generateExcelTemplateBuffer(): Buffer {
+export async function generateExcelTemplateBuffer(): Promise<Buffer> {
   const sampleData = [
     {
       "Product Name": "PS5 DualSense Controller",
@@ -566,16 +614,19 @@ export function generateExcelTemplateBuffer(): Buffer {
     },
   ];
 
-  const worksheet = XLSX.utils.json_to_sheet(sampleData);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Products Template");
-  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet("Products Template");
+  const columns = Object.keys(sampleData[0]).map((key) => ({ header: key, key }));
+  worksheet.columns = columns;
+  sampleData.forEach((row) => worksheet.addRow(row));
+  const arrayBuffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(arrayBuffer);
 }
 
 /**
  * Generates downloadable Import Report Excel buffer
  */
-export function generateReportExcelBuffer(reports: ImportReportItem[]): Buffer {
+export async function generateReportExcelBuffer(reports: ImportReportItem[]): Promise<Buffer> {
   const exportData = reports.map((r) => ({
     "Row Number": r.rowNumber,
     "Product Name": r.name,
@@ -585,8 +636,18 @@ export function generateReportExcelBuffer(reports: ImportReportItem[]): Buffer {
     "Generated Barcode": r.barcode,
   }));
 
-  const worksheet = XLSX.utils.json_to_sheet(exportData);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Import Report");
-  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet("Import Report");
+  const headers = [
+    "Row Number",
+    "Product Name",
+    "Status",
+    "Reason",
+    "Generated SKU",
+    "Generated Barcode",
+  ];
+  worksheet.columns = headers.map((header) => ({ header, key: header }));
+  exportData.forEach((row) => worksheet.addRow(row));
+  const arrayBuffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(arrayBuffer);
 }

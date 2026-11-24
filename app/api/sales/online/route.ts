@@ -5,10 +5,20 @@ import { createSaleInput, completeSale } from "@/lib/salesEngine";
 import { SerialNumber } from "@/models/SerialNumber";
 import { PaymentMethod } from "@/models/Payment";
 import { sendOwnerOrderAlert } from "@/lib/emailService";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function POST(request: Request) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized || !auth.user) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+
     const body = await request.json();
 
     const {
@@ -19,7 +29,6 @@ export async function POST(request: Request) {
       items,
       deliveryCharges,
       notes,
-      createdBy,
     } = body;
 
     const saleResult = await createSaleInput({
@@ -31,7 +40,7 @@ export async function POST(request: Request) {
       items,
       deliveryCharges,
       notes,
-      createdBy: createdBy || "online-system",
+      createdBy: auth.user.username,
     });
 
     const sale = saleResult.sale;
@@ -64,7 +73,7 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create online order." },
+      { success: false, error: safeServerError("POST /api/sales/online", error, "Failed to create online order.") },
       { status: 500 }
     );
   }
@@ -73,13 +82,20 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized || !auth.user) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+
     const body = await request.json();
     const {
       saleId,
       action,
       trackingNumber,
       courierName,
-      processedBy,
       paymentMethod,
       paymentAllocations,
     } = body;
@@ -144,7 +160,7 @@ export async function PUT(request: Request) {
 
       const completedResult = await completeSale({
         saleId: sale._id.toString(),
-        completedBy: processedBy || "system",
+        completedBy: auth.user.username,
         paymentAllocations: sanitizedAllocations,
       });
 
@@ -161,7 +177,7 @@ export async function PUT(request: Request) {
     );
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update online order status." },
+      { success: false, error: safeServerError("PUT /api/sales/online", error, "Failed to update online order status.") },
       { status: 500 }
     );
   }

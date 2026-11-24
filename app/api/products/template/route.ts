@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
 import { generateExcelTemplateBuffer } from "@/lib/productBulkImport";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const buffer = generateExcelTemplateBuffer();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+
+    const buffer = await generateExcelTemplateBuffer();
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
@@ -15,7 +25,7 @@ export async function GET() {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to generate Excel template" },
+      { success: false, error: safeServerError("GET /api/products/template", error, "Failed to generate Excel template.") },
       { status: 500 }
     );
   }

@@ -231,13 +231,19 @@ export function printThermalLabel(canvas: HTMLCanvasElement, productName: string
   }
   
   const imageData = canvasToPrintImage(canvas);
-  
+  const safeProductTitle = String(productName || "Label")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
   printWindow.document.write(`
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Label — ${productName}</title>
+  <title>Label — ${safeProductTitle}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     

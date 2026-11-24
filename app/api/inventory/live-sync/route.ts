@@ -5,6 +5,7 @@ import { Product } from "@/models/Product";
 import { Location } from "@/models/Location";
 import { SerialNumber } from "@/models/SerialNumber";
 import { InventoryMovement } from "@/models/InventoryMovement";
+import { CostAdjustment } from "@/models/CostAdjustment";
 import { verifyRole } from "@/lib/auth/rbac";
 import { getInventoryCostMap } from "@/lib/pricing";
 
@@ -438,22 +439,52 @@ export async function POST(req: NextRequest) {
     }
 
     const costMap = await getInventoryCostMap([productId]);
-    const prodCond = (product as any).condition || condition || "New";
-    const resolvedLockedCost =
-      Number(lockedAvgCost) > 0
-        ? Number(lockedAvgCost)
-        : costMap[`${productId}:${prodCond}`] ??
-          costMap[productId] ??
-          Number((product as any).costPrice || 0);
+    const validConditions = new Set(["New", "Used", "Refurbished"]);
+    const prodCond =
+      typeof condition === "string" && validConditions.has(condition)
+        ? condition
+        : (product as any).condition || "New";
+
+    const serverLockedCost =
+      costMap[`${productId}:${prodCond}`] ??
+      costMap[productId] ??
+      Number((product as any).costPrice || 0);
+
+    const canOverrideCost = auth.user?.role === "Admin" || auth.user?.role === "Accountant";
+    const requestedCost = Number(lockedAvgCost);
+    const hasValidClientOverride =
+      canOverrideCost && Number.isFinite(requestedCost) && requestedCost > 0;
+
+    const resolvedLockedCost = hasValidClientOverride ? requestedCost : serverLockedCost;
 
     const operator = auth.user?.username || "Admin";
     const syncRef = `DMG-SYNC-${Date.now().toString().slice(-6)}`;
 
+    // Audit any Admin/Accountant manual cost override during Live Stock Sync
+    if (
+      hasValidClientOverride &&
+      Math.abs(resolvedLockedCost - serverLockedCost) > 0.01 &&
+      auth.user?.userId
+    ) {
+      await CostAdjustment.create({
+        product: product._id,
+        previousCost: Math.max(0, serverLockedCost),
+        newCost: resolvedLockedCost,
+        costType: "MANUAL_OVERRIDE",
+        reason: `Live Stock Sync (${prodCond}) cost override by ${operator}`,
+        changedBy: auth.user.userId,
+        userRole: auth.user.role,
+        reference: syncRef,
+      }).catch(() => {});
+    }
+
     const setLocationInventory = async (locId: string, newQty: number, isSerialized: boolean) => {
       const cleanQty = Math.max(0, Math.round(newQty));
+      // Strictly scope to (product, location, condition) so secondary condition pools (Used/New/Refurbished) are NEVER deleted!
       const existingInv = await Inventory.findOne({
         product: product._id,
         location: locId,
+        condition: prodCond,
       });
       const beforeQty = existingInv ? Number(existingInv.quantity || 0) : 0;
       const finalCost =
@@ -465,6 +496,7 @@ export async function POST(req: NextRequest) {
         await Inventory.deleteMany({
           product: product._id,
           location: locId,
+          condition: prodCond,
           _id: { $ne: existingInv._id },
         });
         existingInv.quantity = cleanQty;
@@ -550,7 +582,7 @@ export async function POST(req: NextRequest) {
     };
 
     const buildFreshProductState = async () => {
-      const invDocs = await Inventory.find({ product: product._id }).lean();
+      const invDocs = await Inventory.find({ product: product._id, condition: prodCond }).lean();
       const updatedBranchQty: Record<string, number> = {};
       for (const locId of locationMap.keys()) {
         updatedBranchQty[locId] = 0;
@@ -626,19 +658,48 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
+        // Prevent hijacking serials owned by another product or already Sold
+        const existingSerial = await SerialNumber.findOne({
+          serialNumber: specificSerialNumber,
+        })
+          .select("product status")
+          .lean();
+        if (
+          existingSerial &&
+          (existingSerial as any).product?.toString() !== product._id.toString()
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Serial '${specificSerialNumber}' belongs to a different product and cannot be reassigned here.`,
+            },
+            { status: 409 }
+          );
+        }
+        if (existingSerial && (existingSerial as any).status === "Sold") {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Serial '${specificSerialNumber}' is already Sold and cannot be restored from Damage & Claim.`,
+            },
+            { status: 409 }
+          );
+        }
+
         // Save location as targetLoc.name so the rest of the app (Transfers, POS, Ledger) matches it
         await SerialNumber.findOneAndUpdate(
-          { serialNumber: specificSerialNumber },
+          { serialNumber: specificSerialNumber, product: product._id },
           {
             $set: {
               product: product._id,
               status: "Available",
               location: targetLoc.name,
+              condition: prodCond,
               transactionReference: syncRef,
               notes: `Restored from Damage & Claim to ${targetLoc.name}`,
             },
           },
-          { upsert: true }
+          { upsert: !existingSerial }
         );
 
         await syncAllSerializedBranchCounts();
@@ -648,6 +709,7 @@ export async function POST(req: NextRequest) {
         const claimInv = await Inventory.findOne({
           product: product._id,
           location: claimLocId,
+          condition: prodCond,
         });
         const currentClaimQty = claimInv ? Number(claimInv.quantity || 0) : 0;
         const actualMove = Math.min(qtyToMove, currentClaimQty);
@@ -662,6 +724,7 @@ export async function POST(req: NextRequest) {
         const branchInv = await Inventory.findOne({
           product: product._id,
           location: targetBranchId,
+          condition: prodCond,
         });
         const currentBranchQty = branchInv ? Number(branchInv.quantity || 0) : 0;
 
@@ -710,10 +773,20 @@ export async function POST(req: NextRequest) {
         const sn = (s.serialNumber || "").trim();
         if (!sn) continue;
 
-        // Check if this serial was JUST SOLD on POS while user had screen open
+        // Check if this serial belongs to another product OR was JUST SOLD on POS while user had screen open
         const liveSerialDoc = await SerialNumber.findOne({ serialNumber: sn })
-          .select("status transactionReference")
+          .select("product status transactionReference")
           .lean();
+
+        if (
+          liveSerialDoc &&
+          (liveSerialDoc as any).product &&
+          (liveSerialDoc as any).product.toString() !== product._id.toString()
+        ) {
+          // Never hijack a serial belonging to a different product!
+          posProtectedSerials.push(sn);
+          continue;
+        }
 
         if (
           liveSerialDoc &&
@@ -728,7 +801,7 @@ export async function POST(req: NextRequest) {
 
         if (s.status === "SOLD" || s.currentLocationId === "SOLD") {
           await SerialNumber.findOneAndUpdate(
-            { serialNumber: sn },
+            { serialNumber: sn, product: product._id },
             {
               $set: {
                 status: "Sold",
@@ -743,11 +816,12 @@ export async function POST(req: NextRequest) {
           s.currentLocationId === "DAMAGE_CLAIM"
         ) {
           await SerialNumber.findOneAndUpdate(
-            { serialNumber: sn },
+            { serialNumber: sn, product: product._id },
             {
               $set: {
                 product: product._id,
                 serialNumber: sn,
+                condition: prodCond,
                 status: "Claim",
                 location: claimLocation.name,
                 damageDate: new Date(),
@@ -755,22 +829,23 @@ export async function POST(req: NextRequest) {
                 notes: "Moved to Damage & Claim Pool via Live Sync",
               },
             },
-            { upsert: true }
+            { upsert: !liveSerialDoc }
           );
         } else if (s.currentLocationId && locationMap.has(s.currentLocationId)) {
           const targetLocObj = locationMap.get(s.currentLocationId);
           await SerialNumber.findOneAndUpdate(
-            { serialNumber: sn },
+            { serialNumber: sn, product: product._id },
             {
               $set: {
                 product: product._id,
                 serialNumber: sn,
+                condition: prodCond,
                 status: "Available",
                 location: targetLocObj.name,
                 transactionReference: syncRef,
               },
             },
-            { upsert: true }
+            { upsert: !liveSerialDoc }
           );
         }
       }
@@ -791,6 +866,7 @@ export async function POST(req: NextRequest) {
       const existingInv = await Inventory.findOne({
         product: product._id,
         location: locId,
+        condition: prodCond,
       });
       const currentDbQty = existingInv ? Number(existingInv.quantity || 0) : 0;
       const snapQty =
@@ -851,6 +927,7 @@ export async function POST(req: NextRequest) {
     const existingClaimInv = await Inventory.findOne({
       product: product._id,
       location: claimLocId,
+      condition: prodCond,
     });
     const currentClaimQty = existingClaimInv ? Number(existingClaimInv.quantity || 0) : 0;
     const netShortage = Math.max(0, totalBeforeBranches - totalAfterBranches);

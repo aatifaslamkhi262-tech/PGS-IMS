@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { HRAuditLog } from "@/models/HRAuditLog";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
     const query: any = {};
     if (moduleFilter) query.module = moduleFilter;
     if (search.trim()) {
-      const regex = new RegExp(search.trim(), "i");
+      const regex = buildSafeRegex(search);
       query.$or = [
         { action: regex },
         { targetLabel: regex },

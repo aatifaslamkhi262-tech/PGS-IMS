@@ -2,28 +2,36 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { SerialNumber } from "@/models/SerialNumber";
 import { Product } from "@/models/Product";
+import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex, clampPagination, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+
     const { searchParams } = new URL(req.url);
 
     const product = searchParams.get("product") || "";
     const status = searchParams.get("status") || "";
     const serialNumber = searchParams.get("serialNumber") || "";
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "50", 10);
+    const { page, limit, skip } = clampPagination(
+      searchParams.get("page"),
+      searchParams.get("limit"),
+      50,
+      250
+    );
 
     const query: any = {};
 
     if (product) query.product = product;
     if (status) query.status = status;
     if (serialNumber) {
-      const searchRegex = new RegExp(serialNumber.trim(), "i");
-      query.serialNumber = searchRegex;
+      query.serialNumber = buildSafeRegex(serialNumber);
     }
-
-    const skip = (page - 1) * limit;
 
     const [serialNumbers, total] = await Promise.all([
       SerialNumber.find(query)
@@ -47,7 +55,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch serial numbers" },
+      { success: false, error: safeServerError("GET /api/serial-numbers", error, "Failed to fetch serial numbers.") },
       { status: 500 }
     );
   }
@@ -56,6 +64,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const body = await req.json();
 
     // Field Validations
@@ -135,7 +147,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create serial number" },
+      { success: false, error: safeServerError("POST /api/serial-numbers", error, "Failed to create serial number.") },
       { status: 500 }
     );
   }

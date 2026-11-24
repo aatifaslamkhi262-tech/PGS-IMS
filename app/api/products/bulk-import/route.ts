@@ -7,8 +7,11 @@ import {
   executeBulkImport,
   generateReportExcelBuffer,
 } from "@/lib/productBulkImport";
+import { safeServerError } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
+
+const MAX_EXCEL_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,9 +42,16 @@ export async function POST(req: NextRequest) {
       }
 
       const fileName = file.name.toLowerCase();
-      if (!fileName.endsWith(".xlsx") && !fileName.endsWith(".xls")) {
+      if (!fileName.endsWith(".xlsx")) {
         return NextResponse.json(
-          { success: false, error: "Only .xlsx and .xls Excel files are allowed." },
+          { success: false, error: "Only .xlsx Excel files are allowed." },
+          { status: 400 }
+        );
+      }
+
+      if (file.size > MAX_EXCEL_BYTES) {
+        return NextResponse.json(
+          { success: false, error: "Excel file exceeds maximum allowed size of 5 MB." },
           { status: 400 }
         );
       }
@@ -49,7 +59,7 @@ export async function POST(req: NextRequest) {
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
 
-      const rawRows = parseExcelBuffer(buffer);
+      const rawRows = await parseExcelBuffer(buffer);
       if (rawRows.length === 0) {
         return NextResponse.json(
           { success: false, error: "The uploaded Excel file contains no data rows." },
@@ -82,7 +92,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "export-report") {
       const reports = body.reports || [];
-      const buffer = generateReportExcelBuffer(reports);
+      const buffer = await generateReportExcelBuffer(reports);
       return new NextResponse(new Uint8Array(buffer), {
         status: 200,
         headers: {
@@ -115,7 +125,7 @@ export async function POST(req: NextRequest) {
     );
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Bulk import processing failed." },
+      { success: false, error: safeServerError("POST /api/products/bulk-import", error, "Bulk import processing failed.") },
       { status: 500 }
     );
   }

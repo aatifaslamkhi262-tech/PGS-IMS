@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { ProductGroup } from "@/models/ProductGroup";
 import "@/models/Category";
+import { verifyRole } from "@/lib/auth/rbac";
+import { escapeRegex, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+
     const { searchParams } = new URL(req.url);
     const category = searchParams.get("category");
 
@@ -20,7 +27,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: groups });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch product groups" },
+      { success: false, error: safeServerError("GET /api/product-groups", error, "Failed to fetch product groups.") },
       { status: 500 }
     );
   }
@@ -29,16 +36,22 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+
     const body = await req.json();
-    if (!body.name || !body.name.trim()) {
+    if (!body.name || typeof body.name !== "string" || !body.name.trim()) {
       return NextResponse.json(
         { success: false, error: "Product Group name is required" },
         { status: 400 }
       );
     }
 
+    const trimmedName = body.name.trim();
     const existing = await ProductGroup.findOne({
-      name: new RegExp(`^${body.name.trim()}$`, "i"),
+      name: new RegExp(`^${escapeRegex(trimmedName)}$`, "i"),
     });
 
     if (existing) {
@@ -46,9 +59,9 @@ export async function POST(req: NextRequest) {
     }
 
     const group = await ProductGroup.create({
-      name: body.name.trim(),
+      name: trimmedName,
       category: body.category || undefined,
-      description: body.description ? body.description.trim() : undefined,
+      description: typeof body.description === "string" && body.description.trim() ? body.description.trim() : undefined,
     });
 
     const populatedGroup = await ProductGroup.findById(group._id)
@@ -57,7 +70,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, data: populatedGroup }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create product group" },
+      { success: false, error: safeServerError("POST /api/product-groups", error, "Failed to create product group.") },
       { status: 500 }
     );
   }

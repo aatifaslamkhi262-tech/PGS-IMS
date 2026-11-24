@@ -14,6 +14,7 @@ import { deductInventoryWithAverageCost } from "@/lib/averageCostEngine";
 import { resolveOrCreateCustomer } from "@/lib/customerResolver";
 import { recordCustomerLedgerEntry } from "@/lib/customerLedgerEngine";
 import { verifyRole } from "@/lib/auth/rbac";
+import { escapeRegex } from "@/lib/security";
 
 export async function GET(request: Request) {
   try {
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, data: activeBookings });
     }
 
-    const cleanQuery = query.trim();
+    const cleanQuery = escapeRegex(query);
     const bookings = await RentalBooking.find({
       $or: [
         { bookingNumber: { $regex: cleanQuery, $options: "i" } },
@@ -149,8 +150,8 @@ export async function POST(request: Request) {
         reason: `Rental Issue (Deposit: Rs. ${deposit}, Rate: Rs. ${dayRate}/day)`,
         beforeQuantity: (deductRes.remainingQty || 0) + 1,
         afterQuantity: deductRes.remainingQty || 0,
-        performedBy: processedBy || auth.user?.username || "system",
-        createdBy: processedBy || auth.user?.username || "system",
+        performedBy: auth.user?.username || "system",
+        createdBy: auth.user?.username || "system",
       });
 
       if (isTxActive) {
@@ -196,7 +197,7 @@ export async function POST(request: Request) {
       totalRentRealized: 0,
       status: "ACTIVE",
       notes: notes || `Rental Booking Created (${processedItems.length} items)`,
-      createdBy: processedBy || auth.user?.username || "system",
+      createdBy: auth.user?.username || "system",
     });
 
     if (isTxActive) {
@@ -205,7 +206,7 @@ export async function POST(request: Request) {
       await newBooking.save();
     }
 
-    const actorUsername = processedBy || auth.user?.username || "system";
+    const actorUsername = auth.user?.username || "system";
 
     // Record Payment entries so Cash / Online Bank / Card deposits sync automatically with Daily Diary & Daily Closing
     const cleanAllocations: Array<{ method: string; amount: number; referenceNumber?: string }> =
@@ -292,7 +293,7 @@ export async function POST(request: Request) {
           referenceType: "Payment",
           referenceId: bookingNumber,
           notes: `Rental Security Deposit Held for Booking #${bookingNumber} (${processedItems.length} item(s))`,
-          createdBy: processedBy || auth.user?.username || "system",
+          createdBy: auth.user?.username || "system",
         },
         isTxActive ? session : undefined
       );

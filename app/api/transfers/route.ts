@@ -3,6 +3,7 @@ import { dbConnect } from "@/lib/db";
 import { StockTransfer } from "@/models/StockTransfer";
 import { generateTransferNumber, validateTransferSerials } from "@/lib/stockTransfer";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
 
     const query: any = {};
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [
         { transferNumber: searchRegex },
         { reason: searchRegex },

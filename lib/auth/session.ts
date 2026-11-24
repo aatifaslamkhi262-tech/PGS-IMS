@@ -1,6 +1,17 @@
 import { cookies } from "next/headers";
 
-const SESSION_SECRET = process.env.SESSION_SECRET || "pgs-ims-production-session-fallback-secret-key-32";
+const DEV_ONLY_SESSION_SECRET = "dev-only-pgs-ims-session-secret-not-for-production";
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SECURITY CONFIG ERROR: SESSION_SECRET environment variable is required in production.");
+  }
+  return DEV_ONLY_SESSION_SECRET;
+}
 
 export interface SessionPayload {
   userId: string;
@@ -54,7 +65,7 @@ export async function signToken(payload: SessionPayload): Promise<string> {
   const stringified = JSON.stringify(payload);
   const payloadBase64 = base64urlEncode(encoder.encode(stringified).buffer);
 
-  const key = await getHmacKey(SESSION_SECRET);
+  const key = await getHmacKey(getSessionSecret());
   const signatureBuffer = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -71,7 +82,7 @@ export async function verifyToken(token: string): Promise<SessionPayload | null>
     if (parts.length !== 2) return null;
     const [payloadBase64, signatureBase64] = parts;
 
-    const key = await getHmacKey(SESSION_SECRET);
+    const key = await getHmacKey(getSessionSecret());
     const isValid = await crypto.subtle.verify(
        "HMAC",
        key,
@@ -85,7 +96,17 @@ export async function verifyToken(token: string): Promise<SessionPayload | null>
     const decoder = new TextDecoder();
     const payload = JSON.parse(decoder.decode(payloadBytes)) as SessionPayload;
 
-    if (payload.expiresAt && Date.now() > payload.expiresAt) {
+    if (
+      !payload ||
+      typeof payload.userId !== "string" ||
+      !payload.userId.trim() ||
+      typeof payload.role !== "string" ||
+      !payload.role.trim() ||
+      typeof payload.expiresAt !== "number" ||
+      !Number.isFinite(payload.expiresAt) ||
+      payload.expiresAt <= 0 ||
+      Date.now() > payload.expiresAt
+    ) {
       return null;
     }
     return payload;
@@ -114,7 +135,14 @@ export async function createSession(userId: string, username: string, role: stri
 
 export async function deleteSession() {
   const cookieStore = await cookies();
-  cookieStore.delete("pgs_session");
+  cookieStore.set("pgs_session", "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires: new Date(0),
+    maxAge: 0,
+  });
 }
 
 export async function getSession(): Promise<SessionPayload | null> {

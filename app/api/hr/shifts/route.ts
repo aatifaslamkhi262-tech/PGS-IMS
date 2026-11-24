@@ -3,6 +3,7 @@ import { dbConnect } from "@/lib/db";
 import { Shift } from "@/models/Shift";
 import { verifyRole } from "@/lib/auth/rbac";
 import { recordHRAuditLog } from "@/lib/hr/auditLog";
+import { safeServerError } from "@/lib/security";
 
 export async function GET() {
   try {
@@ -160,7 +161,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { _id, reason, ...updates } = body;
+    const { _id, reason } = body;
     if (!_id) {
       return NextResponse.json(
         { success: false, error: "Shift ID is required." },
@@ -176,9 +177,28 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    // Strict allowlist to prevent mass assignment
+    const safeUpdates: Record<string, any> = {};
+    if (typeof body.name === "string" && body.name.trim()) safeUpdates.name = body.name.trim();
+    if (typeof body.code === "string" && body.code.trim()) safeUpdates.code = body.code.trim().toUpperCase();
+    if (body.shiftType === "FIXED" || body.shiftType === "FLEXIBLE_HOURS") safeUpdates.shiftType = body.shiftType;
+    if (typeof body.startTime === "string") safeUpdates.startTime = body.startTime.trim();
+    if (typeof body.endTime === "string") safeUpdates.endTime = body.endTime.trim();
+    if (body.paidDailyHours !== undefined) safeUpdates.paidDailyHours = Number(body.paidDailyHours);
+    if (body.breakMinutes !== undefined) safeUpdates.breakMinutes = Number(body.breakMinutes);
+    if (body.graceMinutes !== undefined) safeUpdates.graceMinutes = Number(body.graceMinutes);
+    if (body.halfDayThresholdMinutes !== undefined) {
+      safeUpdates.halfDayThresholdMinutes = Number(body.halfDayThresholdMinutes);
+    }
+    if (body.crossesMidnight !== undefined) safeUpdates.crossesMidnight = Boolean(body.crossesMidnight);
+    if (Array.isArray(body.weeklyOffDays)) {
+      safeUpdates.weeklyOffDays = body.weeklyOffDays.map(Number).filter((d: number) => d >= 0 && d <= 6);
+    }
+    if (body.active !== undefined) safeUpdates.active = Boolean(body.active);
+
     const updated = await Shift.findByIdAndUpdate(
       _id,
-      { $set: updates },
+      { $set: safeUpdates },
       { returnDocument: "after" }
     ).lean();
 
@@ -207,7 +227,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update shift." },
+      { success: false, error: safeServerError("PUT /api/hr/shifts", error, "Failed to update shift.") },
       { status: 500 }
     );
   }

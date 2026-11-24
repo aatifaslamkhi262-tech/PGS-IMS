@@ -1,12 +1,35 @@
 import crypto from "crypto";
 
-const SECRET_SEED =
-  process.env.HR_ENCRYPTION_KEY ||
-  process.env.SESSION_SECRET ||
-  "pgs-ims-hr-encryption-default-secret-key-2026";
+const DEV_ONLY_HR_ENCRYPTION_KEY = "dev-only-pgs-ims-hr-encryption-key-not-for-production";
+
+function deriveAesKey(seed: string): Buffer {
+  return crypto.createHash("sha256").update(seed).digest();
+}
 
 function getEncryptionKey(): Buffer {
-  return crypto.createHash("sha256").update(SECRET_SEED).digest();
+  // Never fall back to SESSION_SECRET so rotating session secrets cannot break CNIC decryption
+  const configured = process.env.HR_ENCRYPTION_KEY?.trim();
+  if (configured) {
+    return deriveAesKey(configured);
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SECURITY CONFIG ERROR: HR_ENCRYPTION_KEY environment variable is required in production.");
+  }
+  return deriveAesKey(DEV_ONLY_HR_ENCRYPTION_KEY);
+}
+
+function decryptWithKey(ivHex: string, tagHex: string, dataHex: string, key: Buffer): string {
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    Buffer.from(ivHex, "hex")
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(dataHex, "hex")),
+    decipher.final(),
+  ]);
+  return formatCNIC(decrypted.toString("utf8"));
 }
 
 /**
@@ -29,26 +52,25 @@ export function encryptCNIC(plainCnic: string): string {
 
 /**
  * Decrypts AES-256-GCM encrypted CNIC for authorized Admin/HR view.
+ * Supports optional HR_ENCRYPTION_LEGACY_KEY for zero-downtime key rotation.
  */
 export function decryptCNIC(encryptedPayload?: string): string {
   if (!encryptedPayload) return "";
+  const parts = encryptedPayload.split(":");
+  if (parts.length !== 3) return "";
+  const [ivHex, tagHex, dataHex] = parts;
+
   try {
-    const parts = encryptedPayload.split(":");
-    if (parts.length !== 3) return "";
-    const [ivHex, tagHex, dataHex] = parts;
-    const key = getEncryptionKey();
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivHex, "hex")
-    );
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, "hex")),
-      decipher.final(),
-    ]);
-    return formatCNIC(decrypted.toString("utf8"));
+    return decryptWithKey(ivHex, tagHex, dataHex, getEncryptionKey());
   } catch {
+    const legacySeed = process.env.HR_ENCRYPTION_LEGACY_KEY?.trim();
+    if (legacySeed) {
+      try {
+        return decryptWithKey(ivHex, tagHex, dataHex, deriveAesKey(legacySeed));
+      } catch {
+        return "";
+      }
+    }
     return "";
   }
 }
@@ -83,33 +105,50 @@ export function generateCardUid(): string {
   return `CRD-${randomHex}`;
 }
 
+const PIN_CURRENT_ITERATIONS = 210000;
+const PIN_LEGACY_ITERATIONS = 10000;
+
 /**
- * Hashes a 4-digit backup PIN using PBKDF2-SHA256.
+ * Hashes a 4-digit backup PIN using PBKDF2-SHA256 (strong iteration count).
+ * Format: v2:<iterations>:<salt>:<hexHash>
  */
 export function hashPin(pin: string): string {
-  const salt = crypto.randomBytes(8).toString("hex");
+  const salt = crypto.randomBytes(16).toString("hex");
   const derived = crypto
-    .pbkdf2Sync(pin.trim(), salt, 10000, 32, "sha256")
+    .pbkdf2Sync(pin.trim(), salt, PIN_CURRENT_ITERATIONS, 32, "sha256")
     .toString("hex");
-  return `${salt}:${derived}`;
+  return `v2:${PIN_CURRENT_ITERATIONS}:${salt}:${derived}`;
 }
 
 /**
- * Verifies a 4-digit backup PIN against stored hash.
+ * Verifies a 4-digit backup PIN against stored hash (supports v2 and legacy 10k hashes) in constant time.
  */
 export function verifyPin(pin: string, storedHash?: string): boolean {
   if (!storedHash || !pin) return false;
   const parts = storedHash.split(":");
-  if (parts.length !== 2) return false;
-  const [salt, originalHex] = parts;
-  const derived = crypto
-    .pbkdf2Sync(pin.trim(), salt, 10000, 32, "sha256")
-    .toString("hex");
+  let iterations = PIN_LEGACY_ITERATIONS;
+  let salt = "";
+  let originalHex = "";
+
+  if (parts.length === 4 && parts[0] === "v2") {
+    iterations = parseInt(parts[1], 10);
+    salt = parts[2];
+    originalHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 2000000) {
+      return false;
+    }
+  } else if (parts.length === 2) {
+    [salt, originalHex] = parts;
+  } else {
+    return false;
+  }
+
+  if (!salt || !originalHex) return false;
+  const derivedBuf = crypto.pbkdf2Sync(pin.trim(), salt, iterations, 32, "sha256");
   try {
-    return crypto.timingSafeEqual(
-      Buffer.from(originalHex, "hex"),
-      Buffer.from(derived, "hex")
-    );
+    const originalBuf = Buffer.from(originalHex, "hex");
+    if (originalBuf.length !== derivedBuf.length) return false;
+    return crypto.timingSafeEqual(originalBuf, derivedBuf);
   } catch {
     return false;
   }

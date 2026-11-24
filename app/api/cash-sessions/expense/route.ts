@@ -7,11 +7,20 @@ import { Location } from "@/models/Location";
 import { recordCashMovement, openCashSession } from "@/lib/cashSessionEngine";
 import { lockIdempotencyKey, completeIdempotencyKey, failIdempotencyKey } from "@/lib/idempotencyEngine";
 import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function POST(request: Request) {
   let idempotencyKeyHeader = "";
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]);
+    if (!auth.authorized || !auth.user) {
+      return NextResponse.json(
+        { success: false, error: auth.error || "Unauthorized." },
+        { status: auth.status || 401 }
+      );
+    }
+
     const body = await request.json();
     idempotencyKeyHeader = request.headers.get("x-idempotency-key") || body.idempotencyKey || "";
 
@@ -74,12 +83,8 @@ export async function POST(request: Request) {
     const dateStr = targetDateIso.replace(/-/g, "");
     const prefix = `PCV-${dateStr}-`;
 
-    // Run auth, location, session, and last voucher sequence lookup in ONE parallel roundtrip
-    const [auth, resolvedLocation, resolvedSession, lastExp] = await Promise.all([
-      verifyRole(["Admin", "Warehouse", "Accountant", "Branch", "Salesman"]).catch(() => ({
-        authorized: false,
-        user: null,
-      })),
+    // Run location, session, and last voucher sequence lookup in ONE parallel roundtrip
+    const [resolvedLocation, resolvedSession, lastExp] = await Promise.all([
       locationId && locationId !== "ALL"
         ? Location.findById(locationId).lean()
         : Location.findOne({ active: true }).lean(),
@@ -94,7 +99,7 @@ export async function POST(request: Request) {
         .lean(),
     ]);
 
-    const actorUsername = createdBy || (auth as any).user?.username || "staff";
+    const actorUsername = auth.user.username;
 
     let location: any = resolvedLocation;
     if (!location && resolvedSession) {
@@ -236,7 +241,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (idempotencyKeyHeader) await failIdempotencyKey(idempotencyKeyHeader);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to record diary entry." },
+      { success: false, error: safeServerError("POST /api/cash-sessions/expense", error, "Failed to record diary entry.") },
       { status: 500 }
     );
   }
@@ -304,6 +309,9 @@ export async function DELETE(request: Request) {
     await Expense.findByIdAndDelete(id);
     return NextResponse.json({ success: true, message: "Diary entry removed and balance updated." });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message || "Failed to delete entry." }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: safeServerError("DELETE /api/cash-sessions/expense", error, "Failed to delete entry.") },
+      { status: 500 }
+    );
   }
 }

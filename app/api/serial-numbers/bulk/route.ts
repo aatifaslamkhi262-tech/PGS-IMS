@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { SerialNumber } from "@/models/SerialNumber";
 import { Product } from "@/models/Product";
+import { verifyRole } from "@/lib/auth/rbac";
+import { safeServerError } from "@/lib/security";
 
 export async function POST(req: NextRequest) {
   try {
     await dbConnect();
+    const auth = await verifyRole(["Admin", "Warehouse"]);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const body = await req.json();
 
     // Field Validations
@@ -102,7 +108,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create serial numbers" },
+      { success: false, error: safeServerError("POST /api/serial-numbers/bulk", error, "Failed to create serial numbers.") },
       { status: 500 }
     );
   }

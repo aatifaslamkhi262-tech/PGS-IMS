@@ -1,6 +1,28 @@
 const mongoose = require("mongoose");
 
-const MONGO_URI = "mongodb+srv://aatifaslamkhi262_db_user:d6NVyVP7vDn5vfd5@pgsgameshop.zkl5dcb.mongodb.net/pgs-ims?retryWrites=true&w=majority";
+const MONGO_URI = process.env.MONGO_URI;
+if (!MONGO_URI) {
+  console.error("ERROR: MONGO_URI environment variable is required. Hardcoded credentials are prohibited.");
+  process.exit(1);
+}
+
+// Strict multi-factor safety guard to prevent accidental production database wipes
+if (process.env.NODE_ENV === "production") {
+  console.error("ABORTED: Refusing to run cleanup_test_data.js when NODE_ENV=production.");
+  process.exit(1);
+}
+if (process.env.ALLOW_DB_WIPE !== "YES" || !process.argv.includes("--confirm-wipe")) {
+  console.error(
+    "ABORTED: Destructive cleanup blocked. Set ALLOW_DB_WIPE=YES and pass --confirm-wipe to proceed against a non-production database."
+  );
+  process.exit(1);
+}
+if (MONGO_URI.includes("mongodb+srv://") && !process.argv.includes("--allow-remote-wipe")) {
+  console.error(
+    "ABORTED: Refusing to wipe a remote Atlas cluster without explicit --allow-remote-wipe flag."
+  );
+  process.exit(1);
+}
 
 // Collections that will be CLEARED (test/business data)
 const CLEAR_COLLECTIONS = [

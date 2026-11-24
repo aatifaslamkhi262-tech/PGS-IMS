@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Supplier } from "@/models/Supplier";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
       query.active = true;
     }
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [
         { name: searchRegex },
         { code: searchRegex },
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: suppliers });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch suppliers." },
+      { success: false, error: safeServerError("GET /api/suppliers", error, "Failed to fetch suppliers.") },
       { status: 500 }
     );
   }

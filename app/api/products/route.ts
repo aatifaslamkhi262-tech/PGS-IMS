@@ -60,8 +60,10 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get("status") || "all";
     const sortBy = searchParams.get("sortBy") || "createdAt";
     const sortOrder: 1 | -1 = searchParams.get("sortOrder") === "asc" ? 1 : -1;
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "50", 10);
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawLimit = parseInt(searchParams.get("limit") || "50", 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, rawLimit) : 50;
 
     const query: any = { isDeleted: false };
 

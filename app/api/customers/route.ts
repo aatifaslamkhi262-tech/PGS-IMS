@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex, safeServerError } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
 
     const query: any = { active: true };
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }];
     }
 
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: customers });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch customers." },
+      { success: false, error: safeServerError("GET /api/customers", error, "Failed to fetch customers.") },
       { status: 500 }
     );
   }

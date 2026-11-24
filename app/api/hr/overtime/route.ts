@@ -30,7 +30,10 @@ export async function GET(req: NextRequest) {
     if (employeeId) query.employee = employeeId;
     if (date) query.date = date;
     else if (startDate && endDate) query.date = { $gte: startDate, $lte: endDate };
-    else if (month) query.date = { $regex: `^${month}` };
+    else if (month) {
+      const safeMonth = month.trim().slice(0, 10).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      query.date = { $regex: `^${safeMonth}` };
+    }
 
     const overtimes = await OvertimeRequest.find(query)
       .populate("employee", "name employeeCode designation location")

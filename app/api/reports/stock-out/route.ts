@@ -5,6 +5,7 @@ import { Location } from "@/models/Location";
 import { Product } from "@/models/Product";
 import { StockTransfer } from "@/models/StockTransfer";
 import { verifyRole } from "@/lib/auth/rbac";
+import { buildSafeRegex } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
@@ -50,12 +51,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (carrier.trim()) {
-      const carrierRegex = new RegExp(carrier.trim(), "i");
+      const carrierRegex = buildSafeRegex(carrier);
       query.$or = [{ carrierName: carrierRegex }, { carrierUsername: carrierRegex }];
     }
 
     if (user.trim()) {
-      const userRegex = new RegExp(user.trim(), "i");
+      const userRegex = buildSafeRegex(user);
       query.$or = [{ performedBy: userRegex }, { dispatchedBy: userRegex }];
     }
 
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = buildSafeRegex(search);
       query.$or = [
         { referenceTransaction: searchRegex },
         { sourceName: searchRegex },

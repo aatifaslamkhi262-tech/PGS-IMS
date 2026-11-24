@@ -12,6 +12,7 @@ import { resolveOrCreateCustomer } from "@/lib/customerResolver";
 import { recordCustomerLedgerEntry } from "@/lib/customerLedgerEngine";
 import { nextSequentialPaymentNumber } from "@/lib/salesEngine";
 import { recordDiaryOutflowEntry } from "@/lib/cashSessionEngine";
+import { buildSafeRegex } from "@/lib/security";
 
 // Helper to generate unique repair number e.g. REP-20261016-0001
 async function generateRepairNumber(): Promise<string> {
@@ -53,7 +54,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (repairedBy) {
-      query.repairedBy = new RegExp(repairedBy, "i");
+      query.repairedBy = buildSafeRegex(repairedBy);
     }
 
     if (search) {

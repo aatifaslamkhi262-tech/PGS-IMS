@@ -49,21 +49,8 @@ export async function recordPayment(input: RecordPaymentInput, session?: ClientS
     await payment.save();
   }
 
-  // Single source of truth for Customer Ledger entry & advance balance updates
-  if (input.paymentMethod === "CUSTOMER_ADVANCE" && input.customerId) {
-    await recordCustomerLedgerEntry(
-      {
-        customerId: input.customerId,
-        type: "ADVANCE_DEPOSIT",
-        amount: input.amount,
-        referenceType: "Payment",
-        referenceId: payment.paymentNumber,
-        notes: input.notes?.trim() || `Customer Advance Payment (${payment.paymentNumber})`,
-        createdBy: input.receivedBy,
-      },
-      session
-    );
-  }
+  // Note: Paying WITH CUSTOMER_ADVANCE consumes existing advance balance — it is NOT a new ADVANCE_DEPOSIT.
+  // New advance deposits are recorded explicitly by the advance booking / deposit endpoints.
 
   return payment;
 }
