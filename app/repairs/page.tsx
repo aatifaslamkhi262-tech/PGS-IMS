@@ -79,6 +79,7 @@ export default function RepairsPage() {
 
   // Recent Repairs List & Search
   const [repairsList, setRepairsList] = useState<any[]>([]);
+  const [repairsTotal, setRepairsTotal] = useState<number>(0);
   const [repairsLoading, setRepairsLoading] = useState(false);
   const [listSearch, setListSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -95,6 +96,7 @@ export default function RepairsPage() {
   const [editTotalAmount, setEditTotalAmount] = useState<number>(0);
   const [editRepairCost, setEditRepairCost] = useState<number>(0);
   const [editPaidAmount, setEditPaidAmount] = useState<number>(0);
+  const [editExistingPaymentMethod, setEditExistingPaymentMethod] = useState<string>("CASH");
   const [editAdjustment, setEditAdjustment] = useState<number>(0);
   const [editAdjustmentReason, setEditAdjustmentReason] = useState<string>("");
   const [editCollectPayment, setEditCollectPayment] = useState<PaymentAllocationState>(() =>
@@ -102,6 +104,7 @@ export default function RepairsPage() {
   );
   const [editRefundMethod, setEditRefundMethod] = useState<"CASH" | "BANK_TRANSFER" | "CARD">("CASH");
   const [editNotes, setEditNotes] = useState("");
+  const [editError, setEditError] = useState("");
   const [editSubmitting, setEditSubmitting] = useState(false);
 
   // Initial Load
@@ -119,20 +122,36 @@ export default function RepairsPage() {
       ]);
 
       const locData = await locRes.json();
-      if (locData.success && locData.data.length > 0) {
-        setLocations(locData.data);
-        setSelectedLocation(locData.data[0]._id);
-      }
-
       const staffData = await staffRes.json();
+      const meData = await meRes.json();
+
       if (staffData.success && Array.isArray(staffData.data)) {
         setStaffList(staffData.data);
       }
 
-      const meData = await meRes.json();
+      const assignedLocId = meData.success
+        ? (typeof meData.data?.assignedLocation === "object"
+            ? meData.data?.assignedLocation?._id
+            : meData.data?.assignedLocation)
+        : undefined;
+
       if (meData.success) {
         setCurrentUser(meData.data);
         setRepairedBy(meData.data.name || meData.data.username || "In-House Technician");
+      }
+
+      if (locData.success && locData.data.length > 0) {
+        const locs = locData.data;
+        setLocations(locs);
+        const assignedMatch = assignedLocId
+          ? locs.find((l: any) => l._id === assignedLocId)
+          : null;
+        const normalBranch = locs.find(
+          (l: any) =>
+            l.type !== "Claim Godam" &&
+            !/damage|claim/i.test(l.name || "")
+        );
+        setSelectedLocation(assignedMatch?._id || normalBranch?._id || locs[0]._id);
       }
     } catch {
       // Silent error handling
@@ -150,6 +169,7 @@ export default function RepairsPage() {
       const data = await res.json();
       if (data.success) {
         setRepairsList(data.data || []);
+        setRepairsTotal(Number(data.pagination?.total ?? (data.data || []).length));
       }
     } catch {
       // Silent error
@@ -288,7 +308,8 @@ export default function RepairsPage() {
   const totalAmount = numericBill > 0 ? numericBill : partsTotal;
   const totalCost = numericRepairCost;
   const estimatedProfit = totalAmount - totalCost;
-  const numericPaid = Math.min(totalAmount, getPaymentAllocatedTotal(repairPayment, 0, true));
+  const rawAllocatedPaid = getPaymentAllocatedTotal(repairPayment, 0, true);
+  const numericPaid = Math.min(totalAmount, rawAllocatedPaid);
   const balanceDue = Math.max(0, totalAmount - numericPaid);
 
   // Reset Form
@@ -326,6 +347,12 @@ export default function RepairsPage() {
     }
     if (!faultReason.trim()) {
       setError("Fault / Problem description is required.");
+      return;
+    }
+    if (rawAllocatedPaid > totalAmount + 0.01) {
+      setError(
+        `Paid amount (Rs. ${rawAllocatedPaid.toLocaleString()}) cannot exceed Customer Bill (Rs. ${totalAmount.toLocaleString()}).`
+      );
       return;
     }
 
@@ -394,6 +421,7 @@ export default function RepairsPage() {
         })),
         laborCost: data.data.laborCost,
         partsTotal: data.data.partsTotal,
+        adjustmentAmount: data.data.adjustmentAmount,
         totalAmount: data.data.totalAmount,
         paidAmount: data.data.paidAmount,
         balanceDue: data.data.balanceDue,
@@ -432,6 +460,7 @@ export default function RepairsPage() {
       })),
       laborCost: repair.laborCost,
       partsTotal: repair.partsTotal,
+      adjustmentAmount: repair.adjustmentAmount,
       totalAmount: repair.totalAmount,
       paidAmount: repair.paidAmount,
       balanceDue: repair.balanceDue,
@@ -445,6 +474,7 @@ export default function RepairsPage() {
   // Open Unified Edit & Settle Modal
   const handleOpenEditModal = (r: any) => {
     setEditingRepair(r);
+    setEditError("");
     setEditCustomerName(r.customerName || "");
     setEditCustomerPhone(r.customerPhone || "");
     setEditProductName(r.productName || "");
@@ -455,6 +485,7 @@ export default function RepairsPage() {
     setEditTotalAmount(r.totalAmount || 0);
     setEditRepairCost(r.repairCost || 0);
     setEditPaidAmount(r.paidAmount || 0);
+    setEditExistingPaymentMethod(r.paymentMethod || "CASH");
     setEditAdjustment(0);
     setEditAdjustmentReason("");
     // Default collection amount to current balance due if any
@@ -467,8 +498,17 @@ export default function RepairsPage() {
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRepair) return;
+    setEditError("");
 
     const collectTotal = getPaymentAllocatedTotal(editCollectPayment, 0, true);
+    const projectedDue = Math.max(0, editTotalAmount - editPaidAmount + editAdjustment);
+    if (collectTotal > projectedDue + 0.01) {
+      setEditError(
+        `Collection amount (Rs. ${collectTotal.toLocaleString()}) cannot exceed Net Due (Rs. ${projectedDue.toLocaleString()}).`
+      );
+      return;
+    }
+
     const collectAllocations = collectTotal > 0
       ? buildPaymentAllocations(editCollectPayment, collectTotal, true)
       : [];
@@ -490,6 +530,10 @@ export default function RepairsPage() {
           totalAmount: editTotalAmount,
           repairCost: editRepairCost,
           paidAmount: editPaidAmount,
+          correctPaymentMethod:
+            editExistingPaymentMethod !== editingRepair.paymentMethod
+              ? editExistingPaymentMethod
+              : undefined,
           refundPaymentMethod: editRefundMethod,
           adjustment: editAdjustment,
           adjustmentReason: editAdjustmentReason,
@@ -505,11 +549,16 @@ export default function RepairsPage() {
         throw new Error(data.error || "Failed to update repair.");
       }
 
+      if (data.data?._id) {
+        setRepairsList((prev) =>
+          prev.map((item) => (item._id === data.data._id ? data.data : item))
+        );
+      }
       setEditingRepair(null);
       setSuccessMsg(`Repair ${editingRepair.repairNumber} successfully updated & saved!`);
-      fetchRepairs();
+      await fetchRepairs();
     } catch (err: any) {
-      alert(err.message || "Error updating repair.");
+      setEditError(err.message || "Error updating repair.");
     } finally {
       setEditSubmitting(false);
     }
@@ -927,6 +976,19 @@ export default function RepairsPage() {
                   Rs. {balanceDue.toLocaleString()}
                 </span>
               </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1 font-semibold">
+                  Notes / Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Optional internal remarks or accessories received..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
             </div>
 
             {/* Submit Action Button */}
@@ -955,7 +1017,7 @@ export default function RepairsPage() {
               </h2>
             </div>
             <span className="text-[10px] text-slate-400 font-mono bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-              {repairsList.length} Total
+              {repairsTotal} Total
             </span>
           </div>
 
@@ -973,18 +1035,18 @@ export default function RepairsPage() {
             </div>
 
             <div className="flex gap-1.5 overflow-x-auto text-xs">
-              {["ALL", "COMPLETED", "PENDING", "DELIVERED"].map((st) => (
+              {["ALL", "PENDING", "IN_PROGRESS", "COMPLETED", "DELIVERED", "CANCELLED"].map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
                     statusFilter === st
                       ? "bg-indigo-600 text-white"
                       : "bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800"
                   }`}
                 >
-                  {st}
+                  {st.replace("_", " ")}
                 </button>
               ))}
             </div>
@@ -1016,17 +1078,26 @@ export default function RepairsPage() {
                         })}
                       </span>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                        r.status === "COMPLETED"
-                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                          : r.status === "DELIVERED"
-                          ? "bg-blue-500/10 text-blue-400 border border-blue-500/20"
-                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                      }`}
-                    >
-                      {r.status}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {r.paidAmount > 0 && r.paymentMethod && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase bg-slate-900 text-slate-300 border border-slate-700">
+                          {String(r.paymentMethod).replace("_", " ")}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                          r.status === "COMPLETED"
+                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                            : r.status === "DELIVERED"
+                            ? "bg-blue-500/10 text-blue-400 border border-blue-500/20"
+                            : r.status === "CANCELLED"
+                            ? "bg-red-500/10 text-red-400 border border-red-500/20"
+                            : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </div>
                   </div>
 
                   <div>
@@ -1151,6 +1222,21 @@ export default function RepairsPage() {
             </div>
 
             <form onSubmit={handleEditSubmit} className="space-y-4">
+              {editError && (
+                <div className="flex items-center justify-between p-2.5 bg-red-500/10 border border-red-500/20 text-red-400 text-xs rounded-xl">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{editError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditError("")}
+                    className="text-red-400 hover:text-red-200 font-bold text-xs"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
               {/* Customer Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1283,6 +1369,27 @@ export default function RepairsPage() {
                     />
                   </div>
                 </div>
+
+                {Number(editingRepair?.paidAmount || 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs">
+                    <span className="text-[11px] text-slate-400 font-semibold">
+                      Recorded Payment Method:
+                    </span>
+                    {editingRepair?.paymentMethod === "SPLIT" ? (
+                      <span className="text-[11px] font-bold text-cyan-400">SPLIT PAYMENT</span>
+                    ) : (
+                      <select
+                        value={editExistingPaymentMethod}
+                        onChange={(e) => setEditExistingPaymentMethod(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-100 font-semibold focus:outline-none focus:border-indigo-500 cursor-pointer"
+                      >
+                        <option value="CASH">💵 Cash</option>
+                        <option value="CARD">💳 Card</option>
+                        <option value="BANK_TRANSFER">🏦 Bank Transfer</option>
+                      </select>
+                    )}
+                  </div>
+                )}
 
                 {editPaidAmount < Number(editingRepair?.paidAmount || 0) && (
                   <div className="bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

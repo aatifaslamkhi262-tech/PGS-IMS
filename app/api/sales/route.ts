@@ -4,6 +4,8 @@ import { dbConnect } from "@/lib/db";
 import { Sale } from "@/models/Sale";
 import { Invoice } from "@/models/Invoice";
 import { User } from "@/models/User";
+import "@/models/Location";
+import "@/models/Customer";
 import { createSaleInput, completeSale } from "@/lib/salesEngine";
 import { verifyRole } from "@/lib/auth/rbac";
 import { lockIdempotencyKey, completeIdempotencyKey, failIdempotencyKey } from "@/lib/idempotencyEngine";

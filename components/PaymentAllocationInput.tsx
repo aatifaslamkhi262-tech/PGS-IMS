@@ -240,7 +240,7 @@ export function PaymentAllocationInput({
               <label className="block text-[11px] text-slate-400 mb-1">{singleAmountLabel}</label>
               <input
                 type="number"
-                min="1"
+                min="0"
                 placeholder="e.g. 7000 or 15000"
                 value={value.singleAmount || ""}
                 onChange={(e) =>

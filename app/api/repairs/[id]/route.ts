@@ -3,9 +3,32 @@ import { dbConnect } from "@/lib/db";
 import { verifyRole } from "@/lib/auth/rbac";
 import { Repair } from "@/models/Repair";
 import { Payment } from "@/models/Payment";
+import "@/models/Customer";
+import "@/models/Location";
 import { recordCustomerLedgerEntry } from "@/lib/customerLedgerEngine";
 import { nextSequentialPaymentNumber } from "@/lib/salesEngine";
 import { findOrAutoOpenCashSession, recordCashMovement } from "@/lib/cashSessionEngine";
+import { buildSafeRegex } from "@/lib/security";
+
+function resolveUpdatedRepairPaymentMethod(
+  prevMethod: string | undefined,
+  prevPaid: number,
+  allocations: Array<{ method: string; amount: number }>
+): string {
+  const validAllocs = allocations.filter((a) => Number(a.amount || 0) > 0);
+  if (validAllocs.length === 0) return prevMethod || "CASH";
+
+  const uniqueNewMethods = Array.from(new Set(validAllocs.map((a) => a.method || "CASH")));
+  const newSummary = uniqueNewMethods.length > 1 ? "SPLIT" : uniqueNewMethods[0];
+
+  if (prevPaid <= 0) {
+    return newSummary;
+  }
+  if (prevMethod && prevMethod !== newSummary) {
+    return "SPLIT";
+  }
+  return newSummary;
+}
 
 async function recordRepairCollections(params: {
   repair: any;
@@ -17,9 +40,16 @@ async function recordRepairCollections(params: {
   const totalCollected = allocations.reduce((s, a) => s + a.amount, 0);
   if (totalCollected <= 0) return;
 
-  repair.paidAmount += totalCollected;
+  const prevPaid = Number(repair.paidAmount || 0);
   const summaryMethod =
     allocations.length > 1 ? "SPLIT" : allocations[0]?.method || "CASH";
+
+  repair.paidAmount = prevPaid + totalCollected;
+  repair.paymentMethod = resolveUpdatedRepairPaymentMethod(
+    repair.paymentMethod,
+    prevPaid,
+    allocations
+  );
 
   if (repair.customer) {
     await recordCustomerLedgerEntry({
@@ -130,8 +160,21 @@ export async function PUT(
       }
 
       // 1. Process Settlement Adjustment (if any)
+      const projectedTotal = Math.max(0, repair.totalAmount + adjustment);
+      const maxCollectable = Math.max(0, projectedTotal - Number(repair.paidAmount || 0));
+      if (amountToCollect > maxCollectable + 0.01) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Collection amount (Rs. ${amountToCollect.toLocaleString()}) cannot exceed remaining balance due (Rs. ${maxCollectable.toLocaleString()}).`,
+          },
+          { status: 400 }
+        );
+      }
+
       if (adjustment !== 0) {
-        repair.totalAmount = Math.max(0, repair.totalAmount + adjustment);
+        repair.totalAmount = projectedTotal;
+        repair.laborCost = Math.max(0, repair.totalAmount - Number(repair.partsTotal || 0));
         repair.adjustmentAmount = (repair.adjustmentAmount || 0) + adjustment;
         if (adjustmentReason) {
           repair.adjustmentReason = repair.adjustmentReason
@@ -205,8 +248,40 @@ export async function PUT(
         adjustmentReason = "",
         collectAmount = 0,
         paymentMethod = "CASH",
+        correctPaymentMethod,
         notes,
       } = body;
+
+      const oldStatus = repair.status;
+
+      // Validate collection does not exceed projected remaining due before mutating ledger/payments
+      const nextBaseTotal =
+        totalAmount !== undefined && totalAmount !== null
+          ? Math.max(0, Number(totalAmount))
+          : Number(repair.totalAmount || 0);
+      const numAdjustmentPreview = Number(adjustment || 0);
+      const projectedTotalAmount = Math.max(0, nextBaseTotal + numAdjustmentPreview);
+      const oldPaidPreview = Number(repair.paidAmount || 0);
+      const requestedPaidPreview =
+        body.paidAmount !== undefined && body.paidAmount !== null
+          ? Math.max(0, Number(body.paidAmount))
+          : oldPaidPreview;
+      const effectivePaidBeforeCollect = Math.min(oldPaidPreview, requestedPaidPreview);
+      const collectAllocsPreview = sanitizeAllocations(
+        Math.max(0, Number(collectAmount || 0)),
+        paymentMethod
+      );
+      const numCollectPreview = collectAllocsPreview.reduce((s, a) => s + a.amount, 0);
+      const maxCollectable = Math.max(0, projectedTotalAmount - effectivePaidBeforeCollect);
+      if (numCollectPreview > maxCollectable + 0.01) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Collection amount (Rs. ${numCollectPreview.toLocaleString()}) cannot exceed remaining balance due (Rs. ${maxCollectable.toLocaleString()}).`,
+          },
+          { status: 400 }
+        );
+      }
 
       if (customerName) repair.customerName = customerName.trim();
       if (customerPhone) repair.customerPhone = customerPhone.trim();
@@ -220,6 +295,7 @@ export async function PUT(
       const oldTotal = repair.totalAmount;
       if (totalAmount !== undefined && totalAmount !== null) {
         repair.totalAmount = Math.max(0, Number(totalAmount));
+        repair.laborCost = Math.max(0, repair.totalAmount - Number(repair.partsTotal || 0));
       }
       if (repairCost !== undefined && repairCost !== null) {
         repair.repairCost = Math.max(0, Number(repairCost));
@@ -255,6 +331,7 @@ export async function PUT(
       const numAdjustment = Number(adjustment || 0);
       if (numAdjustment !== 0) {
         repair.totalAmount = Math.max(0, repair.totalAmount + numAdjustment);
+        repair.laborCost = Math.max(0, repair.totalAmount - Number(repair.partsTotal || 0));
         repair.adjustmentAmount = (repair.adjustmentAmount || 0) + numAdjustment;
         if (adjustmentReason) {
           repair.adjustmentReason = repair.adjustmentReason
@@ -331,8 +408,31 @@ export async function PUT(
         }
       }
 
-      const collectAllocs = sanitizeAllocations(Math.max(0, Number(collectAmount || 0)), paymentMethod);
-      const numCollect = collectAllocs.reduce((s, a) => s + a.amount, 0);
+      // Allow correcting payment method of an existing single-method repair payment
+      const allowedCorrectMethods = ["CASH", "CARD", "BANK_TRANSFER"];
+      if (
+        correctPaymentMethod &&
+        allowedCorrectMethods.includes(String(correctPaymentMethod)) &&
+        correctPaymentMethod !== repair.paymentMethod &&
+        repair.paymentMethod !== "SPLIT"
+      ) {
+        const previousMethod = repair.paymentMethod;
+        repair.paymentMethod = correctPaymentMethod;
+        if (repair.paidAmount > 0) {
+          await Payment.updateMany(
+            {
+              location: repair.location,
+              status: "PAID",
+              paymentMethod: previousMethod,
+              notes: buildSafeRegex(repair.repairNumber),
+            },
+            { $set: { paymentMethod: correctPaymentMethod } }
+          );
+        }
+      }
+
+      const collectAllocs = collectAllocsPreview;
+      const numCollect = numCollectPreview;
       if (numCollect > 0) {
         await recordRepairCollections({
           repair,
@@ -344,10 +444,18 @@ export async function PUT(
 
       // 4. Update Status and Balance Due
       repair.balanceDue = Math.max(0, repair.totalAmount - repair.paidAmount);
-      if (newStatus) {
+      const settledThisEdit =
+        repair.totalAmount > 0 &&
+        repair.balanceDue === 0 &&
+        (numCollect > 0 || numAdjustment < 0);
+      const statusUnchangedFromOpen =
+        !newStatus ||
+        (newStatus === oldStatus && (oldStatus === "PENDING" || oldStatus === "IN_PROGRESS"));
+
+      if (settledThisEdit && statusUnchangedFromOpen) {
+        repair.status = "COMPLETED";
+      } else if (newStatus) {
         repair.status = newStatus;
-      } else if (repair.balanceDue === 0 && numCollect > 0) {
-        repair.status = "DELIVERED";
       }
 
       await repair.save();

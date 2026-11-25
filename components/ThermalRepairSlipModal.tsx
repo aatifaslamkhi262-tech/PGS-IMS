@@ -22,11 +22,23 @@ export interface RepairSlipData {
   }>;
   laborCost: number;
   partsTotal: number;
+  adjustmentAmount?: number;
   totalAmount: number;
   paidAmount: number;
   balanceDue: number;
   paymentMethod: string;
   status: string;
+}
+
+function formatPaymentMethodLabel(method: string): string {
+  switch (method) {
+    case "BANK_TRANSFER":
+      return "BANK TRANSFER";
+    case "ONLINE_GATEWAY":
+      return "ONLINE";
+    default:
+      return method || "CASH";
+  }
 }
 
 interface ThermalRepairSlipModalProps {
@@ -202,10 +214,15 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
             )}
 
             {/* Financial Summary */}
+            {(() => {
+              const adj = Number(repairData.adjustmentAmount || 0);
+              const preAdjTotal = Math.max(0, repairData.totalAmount - adj);
+              const displayLabor = Math.max(0, preAdjTotal - repairData.partsTotal);
+              return (
             <div className="py-2.5 border-b-2 border-black space-y-1.5 text-xs text-black">
               <div className="flex justify-between">
                 <span className="font-bold">Labor / Repair Fee:</span>
-                <span className="font-black">Rs. {repairData.laborCost.toLocaleString()}</span>
+                <span className="font-black">Rs. {displayLabor.toLocaleString()}</span>
               </div>
               {repairData.partsTotal > 0 && (
                 <div className="flex justify-between">
@@ -213,12 +230,28 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
                   <span className="font-black">Rs. {repairData.partsTotal.toLocaleString()}</span>
                 </div>
               )}
+              {adj !== 0 ? (
+                <div className="flex justify-between">
+                  <span className="font-bold">
+                    {adj < 0 ? "Discount / Adjustment:" : "Extra Adjustment:"}
+                  </span>
+                  <span className="font-black">
+                    {adj < 0
+                      ? `-Rs. ${Math.abs(adj).toLocaleString()}`
+                      : `+Rs. ${adj.toLocaleString()}`}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex justify-between text-sm font-black pt-1 border-t-2 border-black">
                 <span>TOTAL CHARGES:</span>
                 <span>Rs. {repairData.totalAmount.toLocaleString()}</span>
               </div>
               <div className="flex justify-between pt-0.5 font-bold">
-                <span>Paid ({repairData.paymentMethod}):</span>
+                <span>
+                  {repairData.paidAmount > 0
+                    ? `Paid (${formatPaymentMethodLabel(repairData.paymentMethod)}):`
+                    : "Paid:"}
+                </span>
                 <span className="font-black">Rs. {repairData.paidAmount.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center text-xs font-black p-1.5 bg-black text-white rounded">
@@ -226,6 +259,8 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
                 <span className="font-mono text-sm font-black">Rs. {repairData.balanceDue.toLocaleString()}</span>
               </div>
             </div>
+              );
+            })()}
 
             {/* Terms & Conditions */}
             <div className="pt-2 text-center text-xs text-black font-bold space-y-1">

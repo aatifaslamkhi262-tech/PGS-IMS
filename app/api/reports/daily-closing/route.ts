@@ -116,6 +116,7 @@ export async function GET(req: NextRequest) {
 
     const repairQuery: any = {
       createdAt: { $gte: startDate, $lte: endDate },
+      status: { $ne: "CANCELLED" },
     };
     if (locationId !== "ALL") {
       repairQuery.location = locationId;

@@ -7,6 +7,8 @@ import { SerialNumber } from "@/models/SerialNumber";
 import { Inventory } from "@/models/Inventory";
 import { InventoryMovement } from "@/models/InventoryMovement";
 import { Location } from "@/models/Location";
+import "@/models/User";
+import "@/models/Customer";
 import { recordCustomerLedgerEntry } from "@/lib/customerLedgerEngine";
 import { recordCashMovement, findOrAutoOpenCashSession } from "@/lib/cashSessionEngine";
 import { verifyRole } from "@/lib/auth/rbac";

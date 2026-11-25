@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Sale } from "@/models/Sale";
+import "@/models/Location";
+import "@/models/User";
+import "@/models/Customer";
 import { verifyRole } from "@/lib/auth/rbac";
 import { buildSafeRegex, safeServerError } from "@/lib/security";
 

@@ -41,8 +41,18 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const [loading, setLoading] = useState(true);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
 
-  // Fetch session on initial mount once (avoid refetching on every route navigation)
+  // Fetch session once when entering an authenticated page (skip /login to avoid 401 noise, and re-fetch right after login redirect)
   useEffect(() => {
+    if (pathname === "/login") {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    if (user) {
+      setLoading(false);
+      return;
+    }
+
     let isMounted = true;
     const fetchSession = async () => {
       try {
@@ -64,7 +74,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [pathname, user]);
 
   const handleLogout = async () => {
     try {

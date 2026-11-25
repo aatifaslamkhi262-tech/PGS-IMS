@@ -14,16 +14,26 @@ import { nextSequentialPaymentNumber } from "@/lib/salesEngine";
 import { recordDiaryOutflowEntry } from "@/lib/cashSessionEngine";
 import { buildSafeRegex } from "@/lib/security";
 
-// Helper to generate unique repair number e.g. REP-20261016-0001
+// Helper to generate unique repair number e.g. REP-20261016-0001 (PKT date + max-sequence)
 async function generateRepairNumber(): Promise<string> {
-  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const prefix = `REP-${dateStr}-`;
+  const pktDateStr = new Date(Date.now() + 5 * 3600 * 1000)
+    .toISOString()
+    .slice(0, 10)
+    .replace(/-/g, "");
+  const prefix = `REP-${pktDateStr}-`;
 
-  const count = await Repair.countDocuments({
-    repairNumber: new RegExp(`^${prefix}`),
-  });
+  const lastDoc = await Repair.findOne({ repairNumber: new RegExp(`^${prefix}`) })
+    .select("repairNumber")
+    .sort({ repairNumber: -1 })
+    .lean();
 
-  const nextSeq = count + 1;
+  let nextSeq = 1;
+  if (lastDoc?.repairNumber) {
+    const parts = lastDoc.repairNumber.split("-");
+    const parsed = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(parsed)) nextSeq = parsed + 1;
+  }
+
   return `${prefix}${String(nextSeq).padStart(4, "0")}`;
 }
 
@@ -272,7 +282,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `Total split payment (Rs. ${allocSum.toLocaleString()}) cannot exceed customer bill (Rs. ${totalAmount.toLocaleString()}).`,
+          error: `Paid amount (Rs. ${allocSum.toLocaleString()}) cannot exceed customer bill (Rs. ${totalAmount.toLocaleString()}).`,
         },
         { status: 400 }
       );
@@ -291,7 +301,7 @@ export async function POST(req: NextRequest) {
     const resolvedRepairPayMethod =
       effectiveAllocs.length > 1
         ? "SPLIT"
-        : (effectiveAllocs[0]?.method || paymentMethod || "CASH");
+        : (effectiveAllocs[0]?.method || (numPaid > 0 ? paymentMethod : "CASH") || "CASH");
     const balanceDue = Math.max(0, totalAmount - numPaid);
 
     // 6. Generate Repair Number
@@ -318,7 +328,7 @@ export async function POST(req: NextRequest) {
       paidAmount: numPaid,
       balanceDue,
       paymentMethod: resolvedRepairPayMethod,
-      status: balanceDue > 0 ? "PENDING" : "COMPLETED",
+      status: totalAmount > 0 && balanceDue === 0 ? "COMPLETED" : "PENDING",
       repairedBy: assignedTechnician,
       technicianId: technicianId || undefined,
       location: targetLocation._id,
