@@ -201,9 +201,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(respData);
     }
 
-    const triggerOnlineEmailAlert = () => {
+    const triggerOnlineEmailAlert = async () => {
       if (["WEBSITE", "WHATSAPP", "INSTAGRAM", "PHONE"].includes(source)) {
-        sendOwnerOrderAlert({
+        await sendOwnerOrderAlert({
           saleNumber: createResult.sale.saleNumber,
           saleSource: createResult.sale.saleSource,
           customerName: createResult.sale.customerName,
@@ -242,7 +242,7 @@ export async function POST(req: NextRequest) {
         throw completeErr;
       }
 
-      triggerOnlineEmailAlert();
+      await triggerOnlineEmailAlert();
 
       const respData = {
         success: true,
@@ -254,7 +254,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(respData);
     }
 
-    triggerOnlineEmailAlert();
+    await triggerOnlineEmailAlert();
 
     const respData = {
       success: true,

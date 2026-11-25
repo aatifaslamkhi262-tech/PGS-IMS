@@ -47,8 +47,8 @@ export async function POST(request: Request) {
     sale.status = "DRAFT"; // Received state
     await sale.save();
 
-    // Trigger instant email alert to owner (non-blocking background task)
-    sendOwnerOrderAlert({
+    // Await owner email alert so Vercel serverless completes the Resend API request before exiting
+    await sendOwnerOrderAlert({
       saleNumber: sale.saleNumber,
       saleSource: sale.saleSource,
       customerName: sale.customerName,

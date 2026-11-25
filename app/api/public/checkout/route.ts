@@ -200,38 +200,15 @@ export async function POST(req: NextRequest) {
 
     await sale.save();
 
-    // 1. Trigger instant email alert to owner (non-blocking background task)
-    sendOwnerOrderAlert({
-      saleNumber: sale.saleNumber,
-      saleSource: sale.saleSource,
-      customerName: sale.customerName,
-      customerPhone: sale.customerPhone,
-      customerEmail: sale.customerEmail,
-      items: (sale.items || []).map((it: any) => ({
-        productName: it.productName,
-        condition: it.condition,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        lineTotal: it.lineTotal,
-      })),
-      subtotal: sale.subtotal,
-      deliveryCharges: sale.deliveryCharges,
-      totalAmount: sale.totalAmount,
-      notes: sale.notes,
-      createdAt: sale.createdAt,
-    }).catch((err) => console.error("[WebCheckout] Owner email notification error:", err));
-
-    // 2. Trigger instant order confirmation email to customer (non-blocking background task)
-    if (sale.customerEmail) {
-      sendCustomerOrderConfirmation({
+    // Send owner alert & customer confirmation in parallel and await completion
+    // so Vercel serverless does not freeze/kill in-flight Resend requests on response return.
+    const emailTasks: Array<Promise<unknown>> = [
+      sendOwnerOrderAlert({
         saleNumber: sale.saleNumber,
         saleSource: sale.saleSource,
         customerName: sale.customerName,
         customerPhone: sale.customerPhone,
         customerEmail: sale.customerEmail,
-        shippingAddress: fullAddress,
-        city: city ? city.trim() : "",
-        paymentMethod: paymentMethod || "CASH",
         items: (sale.items || []).map((it: any) => ({
           productName: it.productName,
           condition: it.condition,
@@ -244,8 +221,37 @@ export async function POST(req: NextRequest) {
         totalAmount: sale.totalAmount,
         notes: sale.notes,
         createdAt: sale.createdAt,
-      }).catch((err) => console.error("[WebCheckout] Customer confirmation email error:", err));
+      }).catch((err) => console.error("[WebCheckout] Owner email notification error:", err)),
+    ];
+
+    if (sale.customerEmail) {
+      emailTasks.push(
+        sendCustomerOrderConfirmation({
+          saleNumber: sale.saleNumber,
+          saleSource: sale.saleSource,
+          customerName: sale.customerName,
+          customerPhone: sale.customerPhone,
+          customerEmail: sale.customerEmail,
+          shippingAddress: fullAddress,
+          city: city ? city.trim() : "",
+          paymentMethod: paymentMethod || "CASH",
+          items: (sale.items || []).map((it: any) => ({
+            productName: it.productName,
+            condition: it.condition,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            lineTotal: it.lineTotal,
+          })),
+          subtotal: sale.subtotal,
+          deliveryCharges: sale.deliveryCharges,
+          totalAmount: sale.totalAmount,
+          notes: sale.notes,
+          createdAt: sale.createdAt,
+        }).catch((err) => console.error("[WebCheckout] Customer confirmation email error:", err))
+      );
     }
+
+    await Promise.allSettled(emailTasks);
 
     const responseData = {
       success: true,

@@ -107,4 +107,34 @@ describe("Customer Order Email and Sale Model Verification", () => {
     expect(res.success).toBe(true);
     expect(res.data.id).toBe("msg_test_12345");
   });
+
+  it("should send owner order alert using verified FROM_EMAIL instead of onboarding@resend.dev", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "msg_owner_67890" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    process.env.RESEND_API_KEY = "re_mock_test_key";
+    process.env.OWNER_EMAIL = "owner@pgsgameshop.online";
+    process.env.FROM_EMAIL = "PGS Game Shop <info@pgsgameshop.online>";
+
+    const res = await sendOwnerOrderAlert({
+      saleNumber: "WEB-20261125-0001",
+      saleSource: "WEBSITE",
+      customerName: "Ali Raza",
+      customerPhone: "03001234567",
+      items: [{ productName: "PS5 Slim", quantity: 1, unitPrice: 175000, lineTotal: 175000 }],
+      totalAmount: 175000,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.resend.com/emails");
+    const sentBody = JSON.parse(options.body);
+    expect(sentBody.from).toBe("PGS Game Shop <info@pgsgameshop.online>");
+    expect(sentBody.to).toEqual(["owner@pgsgameshop.online"]);
+    expect(res.success).toBe(true);
+    expect(res.data.id).toBe("msg_owner_67890");
+  });
 });

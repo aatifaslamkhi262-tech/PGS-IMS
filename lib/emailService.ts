@@ -28,8 +28,9 @@ const STORE_LOGO_URL =
 
 export async function sendOwnerOrderAlert(order: OrderEmailInput): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
-    const ownerEmail = process.env.OWNER_EMAIL || "aatif.aslamkhi262@gmail.com";
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    const ownerEmail = (process.env.OWNER_EMAIL || "aatif.aslamkhi262@gmail.com").trim();
+    const fromAddress = (process.env.FROM_EMAIL || "PGS Game Shop <info@pgsgameshop.online>").trim();
 
     if (!apiKey) {
       console.warn("[EmailService] Missing RESEND_API_KEY. Skipping email notification.");
@@ -164,15 +165,16 @@ export async function sendOwnerOrderAlert(order: OrderEmailInput): Promise<{ suc
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
-        from: "PGS IMS Orders <onboarding@resend.dev>",
+        from: fromAddress,
         to: [ownerEmail],
         subject: `🚨 New Online Order Received! (${orderNumber}) - Rs. ${grandTotal.toLocaleString()}`,
         html: htmlContent,
       }),
     });
 
-    const resendData = await resendRes.json();
+    const resendData = await resendRes.json().catch(() => ({}));
     if (resendRes.ok) {
       console.log(`[EmailService] Order alert email sent successfully to ${ownerEmail} for ${orderNumber} (ID: ${resendData.id})`);
       return { success: true, data: resendData };
@@ -200,7 +202,7 @@ export async function sendCustomerOrderConfirmation(
       return { success: false, error: "Customer email is not provided." };
     }
 
-    const apiKey = process.env.RESEND_API_KEY;
+    const apiKey = process.env.RESEND_API_KEY?.trim();
     if (!apiKey) {
       console.warn("[EmailService] Missing RESEND_API_KEY. Skipping customer confirmation email.");
       return { success: false, error: "Missing RESEND_API_KEY" };
@@ -245,7 +247,7 @@ export async function sendCustomerOrderConfirmation(
       )
       .join("");
 
-    const fromAddress = process.env.FROM_EMAIL || "PGS Game Shop <info@pgsgameshop.online>";
+    const fromAddress = (process.env.FROM_EMAIL || "PGS Game Shop <info@pgsgameshop.online>").trim();
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -375,6 +377,7 @@ export async function sendCustomerOrderConfirmation(
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         from: fromAddress,
         to: [recipientEmail],
@@ -383,7 +386,7 @@ export async function sendCustomerOrderConfirmation(
       }),
     });
 
-    const resendData = await resendRes.json();
+    const resendData = await resendRes.json().catch(() => ({}));
     if (resendRes.ok) {
       console.log(`[EmailService] Customer order confirmation sent to ${recipientEmail} for ${orderNumber} (ID: ${resendData.id})`);
       return { success: true, data: resendData };
