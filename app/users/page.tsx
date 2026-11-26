@@ -10,6 +10,10 @@ interface UserItem {
   role: string;
   assignedLocation?: { _id: string; name: string; code: string; type: string };
   active: boolean;
+  loginDisabled?: boolean;
+  deactivationReason?: string;
+  deactivatedBy?: string;
+  deactivatedAt?: string;
   createdAt: string;
 }
 
@@ -36,6 +40,13 @@ export default function UsersManagementPage() {
   const [assignedLocation, setAssignedLocation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState("");
+
+  // Deactivate User Modal State
+  const [deactivateTarget, setDeactivateTarget] = useState<UserItem | null>(null);
+  const [deactivateMode, setDeactivateMode] = useState<"BLOCK_LOGIN" | "FULL_DEACTIVATE">("BLOCK_LOGIN");
+  const [deactivateReason, setDeactivateReason] = useState("");
+  const [deactivateError, setDeactivateError] = useState("");
+  const [deactivateSubmitting, setDeactivateSubmitting] = useState(false);
 
   const fetchUsers = async () => {
     try {
@@ -115,9 +126,59 @@ export default function UsersManagementPage() {
     }
   };
 
-  const handleToggleActive = async (userId: string) => {
+  const openDeactivateModal = (
+    user: UserItem,
+    defaultMode: "BLOCK_LOGIN" | "FULL_DEACTIVATE" = "BLOCK_LOGIN"
+  ) => {
+    setDeactivateTarget(user);
+    setDeactivateMode(defaultMode);
+    setDeactivateReason("");
+    setDeactivateError("");
+  };
+
+  const handleConfirmDeactivate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deactivateTarget) return;
+
+    const cleanReason = deactivateReason.trim();
+    if (!cleanReason) {
+      setDeactivateError("Please enter a reason.");
+      return;
+    }
+
     try {
-      const res = await fetch(`/api/users/${userId}`, { method: "DELETE" });
+      setDeactivateSubmitting(true);
+      setDeactivateError("");
+      const res = await fetch(`/api/users/${deactivateTarget._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: deactivateMode,
+          reason: cleanReason,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDeactivateTarget(null);
+        setDeactivateReason("");
+        fetchUsers();
+      } else {
+        setDeactivateError(data.error || "Failed to update user status.");
+      }
+    } catch (err: any) {
+      setDeactivateError(err.message || "Failed to update user status.");
+    } finally {
+      setDeactivateSubmitting(false);
+    }
+  };
+
+  const handleActivateUser = async (userId: string) => {
+    try {
+      const res = await fetch(`/api/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ACTIVATE" }),
+      });
       const data = await res.json();
       if (data.success) {
         fetchUsers();
@@ -244,27 +305,63 @@ export default function UsersManagementPage() {
                         )}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            u.active
-                              ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-                              : "bg-slate-800 text-slate-400 border-slate-700"
-                          }`}
-                        >
-                          {u.active ? "Active" : "Inactive"}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              !u.active
+                                ? "bg-rose-950 text-rose-300 border-rose-800"
+                                : u.loginDisabled
+                                ? "bg-amber-950 text-amber-300 border-amber-800"
+                                : "bg-emerald-950 text-emerald-300 border-emerald-800"
+                            }`}
+                          >
+                            {!u.active
+                              ? "Inactive"
+                              : u.loginDisabled
+                              ? "Login Blocked"
+                              : "Active"}
+                          </span>
+                          {(!u.active || u.loginDisabled) && u.deactivationReason && (
+                            <span
+                              title={u.deactivationReason}
+                              className="text-[11px] text-slate-400 max-w-[220px] truncate"
+                            >
+                              {u.deactivationReason}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => handleToggleActive(u._id)}
-                          className={`px-3 py-1 rounded text-xs font-semibold border transition ${
-                            u.active
-                              ? "bg-slate-800 hover:bg-slate-700 text-rose-300 border-slate-700"
-                              : "bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border-emerald-800"
-                          }`}
-                        >
-                          {u.active ? "Deactivate" : "Activate"}
-                        </button>
+                        {u.active && !u.loginDisabled ? (
+                          <button
+                            onClick={() => openDeactivateModal(u, "BLOCK_LOGIN")}
+                            className="px-3 py-1 rounded text-xs font-semibold border transition bg-slate-800 hover:bg-slate-700 text-rose-300 border-slate-700"
+                          >
+                            Deactivate
+                          </button>
+                        ) : u.active && u.loginDisabled ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleActivateUser(u._id)}
+                              className="px-3 py-1 rounded text-xs font-semibold border transition bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border-emerald-800"
+                            >
+                              Enable Login
+                            </button>
+                            <button
+                              onClick={() => openDeactivateModal(u, "FULL_DEACTIVATE")}
+                              className="px-3 py-1 rounded text-xs font-semibold border transition bg-slate-800 hover:bg-slate-700 text-rose-300 border-slate-700"
+                            >
+                              Full Deactivate
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => handleActivateUser(u._id)}
+                            className="px-3 py-1 rounded text-xs font-semibold border transition bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border-emerald-800"
+                          >
+                            Activate
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -372,6 +469,119 @@ export default function UsersManagementPage() {
                     className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow disabled:opacity-50"
                   >
                     {submitting ? "Creating..." : "Create Account"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+        {/* DEACTIVATE USER MODAL */}
+        {deactivateTarget && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+              <div>
+                <h3 className="text-base font-bold text-slate-100">Deactivate Account</h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  {deactivateTarget.name || deactivateTarget.username}{" "}
+                  <span className="font-mono text-blue-400">@{deactivateTarget.username}</span>
+                </p>
+              </div>
+
+              {deactivateError && (
+                <div className="p-3 rounded-lg bg-rose-950/80 border border-rose-800 text-rose-300 text-xs">
+                  {deactivateError}
+                </div>
+              )}
+
+              <form onSubmit={handleConfirmDeactivate} className="space-y-4">
+                <div className="space-y-2">
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                      deactivateMode === "BLOCK_LOGIN"
+                        ? "bg-amber-950/40 border-amber-600/70"
+                        : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="deactivateMode"
+                      value="BLOCK_LOGIN"
+                      checked={deactivateMode === "BLOCK_LOGIN"}
+                      onChange={() => setDeactivateMode("BLOCK_LOGIN")}
+                      className="mt-0.5 accent-amber-500"
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-amber-300">Block Login Only</div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        User cannot log in, but stays active in Billing, Sales &amp; HR so others can operate under their name.
+                      </p>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                      deactivateMode === "FULL_DEACTIVATE"
+                        ? "bg-rose-950/40 border-rose-600/70"
+                        : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="deactivateMode"
+                      value="FULL_DEACTIVATE"
+                      checked={deactivateMode === "FULL_DEACTIVATE"}
+                      onChange={() => setDeactivateMode("FULL_DEACTIVATE")}
+                      className="mt-0.5 accent-rose-500"
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-rose-300">Full Deactivate</div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Blocks login and removes user from Billing, Sales, HR &amp; all active dropdowns.
+                      </p>
+                    </div>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Reason *
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Login restricted, on leave, resigned..."
+                    value={deactivateReason}
+                    onChange={(e) => {
+                      setDeactivateReason(e.target.value);
+                      if (deactivateError) setDeactivateError("");
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-blue-500 focus:outline-none resize-none"
+                    required
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setDeactivateTarget(null)}
+                    disabled={deactivateSubmitting}
+                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 rounded-xl"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deactivateSubmitting}
+                    className={`px-4 py-2 text-white font-bold text-xs rounded-xl shadow disabled:opacity-50 ${
+                      deactivateMode === "BLOCK_LOGIN"
+                        ? "bg-amber-600 hover:bg-amber-500"
+                        : "bg-rose-600 hover:bg-rose-500"
+                    }`}
+                  >
+                    {deactivateSubmitting
+                      ? "Saving..."
+                      : deactivateMode === "BLOCK_LOGIN"
+                      ? "Block Login"
+                      : "Full Deactivate"}
                   </button>
                 </div>
               </form>

@@ -921,7 +921,7 @@ export default function DailyClosingReportPage() {
               <div className="flex items-center gap-2">
                 <Wrench className="w-4 h-4 text-amber-400" />
                 <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                  Repair Services & Technician Attribution
+                  Repair Services & Salesman Attribution
                 </h3>
               </div>
               <span className="text-[10px] text-amber-400 font-semibold bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
@@ -967,7 +967,7 @@ export default function DailyClosingReportPage() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-slate-800 text-[10px] text-slate-400 uppercase tracking-wider bg-slate-950/80">
-                      <th className="p-3">Technician / Repaired By</th>
+                      <th className="p-3">Salesman</th>
                       <th className="p-3 text-center">Jobs Completed</th>
                       <th className="p-3 text-right">Revenue (Billed)</th>
                       <th className="p-3 text-right">Cost (Kharcha)</th>
@@ -1500,7 +1500,7 @@ export default function DailyClosingReportPage() {
                 date: new Date(matchedRepair.createdAt).toLocaleString(),
                 locationName: matchedRepair.locationName || "Main Shop",
                 cashierName: matchedRepair.createdBy || currentUser?.username || "Counter Staff",
-                salesmanName: matchedRepair.repairedBy || "Technician",
+                salesmanName: matchedRepair.repairedBy || "Salesman",
                 customerName: matchedRepair.customerName || "Customer",
                 customerPhone: matchedRepair.customerPhone || "N/A",
                 items: [

@@ -907,7 +907,7 @@ export default function RepairsPage() {
 
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1 font-semibold">
-                    Technician / Repaired By <span className="text-red-400">*</span>
+                    Salesman <span className="text-red-400">*</span>
                   </label>
                   <div className="flex gap-2">
                     <select
@@ -915,7 +915,7 @@ export default function RepairsPage() {
                       onChange={(e) => setRepairedBy(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-slate-100 font-bold focus:outline-none focus:border-emerald-500 cursor-pointer"
                     >
-                      <option value="">Select Technician...</option>
+                      <option value="">Select Salesman...</option>
                       {staffList.map((st) => (
                         <option key={st._id} value={st.name || st.username} className="bg-slate-900">
                           {st.name || st.username} ({st.role})
@@ -1475,7 +1475,7 @@ export default function RepairsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1 font-semibold">
-                    Assigned Technician
+                    Salesman
                   </label>
                   <input
                     type="text"

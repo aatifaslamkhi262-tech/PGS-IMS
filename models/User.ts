@@ -10,6 +10,10 @@ export interface IUser {
   role: UserRole;
   assignedLocation?: Types.ObjectId;
   active: boolean;
+  loginDisabled?: boolean;
+  deactivationReason?: string;
+  deactivatedAt?: Date | null;
+  deactivatedBy?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -45,6 +49,24 @@ const UserSchema: Schema = new Schema(
     active: {
       type: Boolean,
       default: true,
+    },
+    loginDisabled: {
+      type: Boolean,
+      default: false,
+    },
+    deactivationReason: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null,
+    },
+    deactivatedBy: {
+      type: String,
+      trim: true,
+      default: "",
     },
   },
   {

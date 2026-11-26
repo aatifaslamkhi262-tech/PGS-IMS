@@ -20,13 +20,19 @@ export async function GET(_req: NextRequest) {
     if (Types.ObjectId.isValid(session.userId)) {
       await dbConnect();
       const dbUser = await User.findById(session.userId)
-        .select("active role username")
+        .select("active loginDisabled role username")
         .lean();
 
-      if (!dbUser || !dbUser.active) {
+      if (!dbUser || !dbUser.active || dbUser.loginDisabled) {
         await deleteSession().catch(() => {});
         return NextResponse.json(
-          { success: false, error: "Account is deactivated. Please log in again." },
+          {
+            success: false,
+            error:
+              dbUser?.active && dbUser?.loginDisabled
+                ? "Login access has been disabled for this account."
+                : "Account is deactivated. Please log in again.",
+          },
           { status: 401 }
         );
       }

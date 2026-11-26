@@ -151,7 +151,7 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
                 <span className="font-black">{formattedDate}</span>
               </div>
               <div className="flex justify-between">
-                <span className="font-bold">Technician:</span>
+                <span className="font-bold">Salesman:</span>
                 <span className="font-black uppercase">{repairData.repairedBy}</span>
               </div>
               <div className="flex justify-between">

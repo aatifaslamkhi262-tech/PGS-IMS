@@ -61,6 +61,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (user.loginDisabled) {
+      return NextResponse.json(
+        { success: false, error: "Login access is disabled for this account. Please contact Admin." },
+        { status: 403 }
+      );
+    }
+
     // Clear rate-limit counter on successful login and transparently upgrade legacy 10k hashes
     await clearLoginRateLimit(rateKey);
     if (needsPasswordRehash(user.passwordHash)) {

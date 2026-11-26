@@ -84,9 +84,12 @@ export async function DELETE(
 
     const forfeitAdvance = Boolean(body.forfeitAdvance);
     const cancellationReason = body.cancellationReason?.trim() || "Cancelled by user";
+    const wasCompleted = sale.status === "COMPLETED";
+    let wasAdvanceForfeited = false;
+    let hadPaidPayments = false;
 
     // If completed, revert stock and serials back to the actual fulfilling branch(es)
-    if (sale.status === "COMPLETED") {
+    if (wasCompleted) {
       const invoice = await Invoice.findOne({ sale: sale._id });
       const refTx = invoice ? invoice.invoiceNumber : sale.saleNumber;
 
@@ -376,10 +379,13 @@ export async function DELETE(
         .filter((p) => p.paymentMethod === "BANK_TRANSFER" || p.paymentMethod === "ONLINE_GATEWAY")
         .reduce((sum, p) => sum + Number(p.amount), 0);
 
-      if (forfeitAdvance) {
+      hadPaidPayments = totalPaidSum > 0;
+
+      if (forfeitAdvance && totalPaidSum > 0) {
+        wasAdvanceForfeited = true;
         // Mark payments as FORFEITED (non-refundable deposit retained by store)
         await Payment.updateMany({ sale: sale._id }, { status: "FORFEITED" });
-      } else {
+      } else if (totalPaidSum > 0) {
         await Payment.updateMany({ sale: sale._id }, { status: "REFUNDED" });
 
         if (totalCashPaid > 0 || totalOnlinePaid > 0) {
@@ -442,9 +448,13 @@ export async function DELETE(
 
     return NextResponse.json({
       success: true,
-      message: forfeitAdvance
+      message: wasAdvanceForfeited
         ? "Sale cancelled and advance deposit forfeited as store income successfully."
-        : "Sale cancelled, serials unreserved, and customer advance ledger updated successfully.",
+        : wasCompleted
+        ? "Sale cancelled, stock reverted, and refund processed successfully."
+        : hadPaidPayments
+        ? "Sale cancelled, serials unreserved, and customer advance ledger updated successfully."
+        : "Order cancelled successfully.",
       data: sale,
     });
   } catch (error: any) {

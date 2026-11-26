@@ -1029,9 +1029,16 @@ function SalesWorkspaceContent() {
   }, [targetSaleIdParam, pendingSales, showVerifyModal]);
 
   const handleOpenCancelModal = (sale: any) => {
+    const hasPaidDeposit = Number(sale.totalPaid || 0) > 0;
     setCancelSaleTarget(sale);
-    setCancelReason("Customer Forfeited Advance (Non-refundable / Store Retains Deposit)");
-    setForfeitAdvanceInput(sale.saleSource === "ADVANCE_BOOKING" || sale.status === "PAYMENT_PENDING");
+    setCancelReason(
+      hasPaidDeposit
+        ? "Customer Forfeited Advance (Non-refundable / Store Retains Deposit)"
+        : "Customer Changed Mind / Other"
+    );
+    setForfeitAdvanceInput(
+      hasPaidDeposit && (sale.saleSource === "ADVANCE_BOOKING" || sale.status === "PAYMENT_PENDING")
+    );
     setShowCancelModal(true);
   };
 
@@ -1039,11 +1046,12 @@ function SalesWorkspaceContent() {
     if (!cancelSaleTarget) return;
     try {
       setCancellingSale(true);
+      const hasPaidDeposit = Number(cancelSaleTarget.totalPaid || 0) > 0;
       const res = await fetch(`/api/sales/${cancelSaleTarget._id}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          forfeitAdvance: forfeitAdvanceInput,
+          forfeitAdvance: hasPaidDeposit ? forfeitAdvanceInput : false,
           cancellationReason: cancelReason,
         }),
       });
@@ -5038,12 +5046,25 @@ function SalesWorkspaceContent() {
                   </label>
                   <select
                     value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
+                    onChange={(e) => {
+                      const nextReason = e.target.value;
+                      setCancelReason(nextReason);
+                      if (nextReason === "Customer Requested Refund & Cancel") {
+                        setForfeitAdvanceInput(false);
+                      } else if (
+                        nextReason === "Customer Forfeited Advance (Non-refundable / Store Retains Deposit)" &&
+                        Number(cancelSaleTarget.totalPaid || 0) > 0
+                      ) {
+                        setForfeitAdvanceInput(true);
+                      }
+                    }}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
                   >
-                    <option value="Customer Forfeited Advance (Non-refundable / Store Retains Deposit)">
-                      🚫 Customer Forfeited Advance (Non-refundable Deposit)
-                    </option>
+                    {(cancelSaleTarget.totalPaid || 0) > 0 && (
+                      <option value="Customer Forfeited Advance (Non-refundable / Store Retains Deposit)">
+                        🚫 Customer Forfeited Advance (Non-refundable Deposit)
+                      </option>
+                    )}
                     <option value="Customer Requested Refund & Cancel">
                       🔄 Customer Requested Refund & Cancel
                     </option>

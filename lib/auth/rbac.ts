@@ -33,15 +33,18 @@ export async function verifyRole(allowedRoles: string[]): Promise<AuthResult> {
   if (Types.ObjectId.isValid(session.userId)) {
     await dbConnect();
     const dbUser = await User.findById(session.userId)
-      .select("active role username")
+      .select("active loginDisabled role username")
       .lean();
 
-    if (!dbUser || !dbUser.active) {
+    if (!dbUser || !dbUser.active || dbUser.loginDisabled) {
       return {
         authenticated: false,
         authorized: false,
         status: 401,
-        error: "Session revoked: user account is inactive or no longer exists.",
+        error:
+          dbUser?.active && dbUser?.loginDisabled
+            ? "Session revoked: login access is disabled for this account."
+            : "Session revoked: user account is inactive or no longer exists.",
       };
     }
 
