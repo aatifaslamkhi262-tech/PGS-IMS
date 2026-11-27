@@ -362,9 +362,17 @@ export default function LiveBranchStockSyncPage() {
       }
     };
 
-    const interval = setInterval(doPoll, 30000);
+    let lastPollMs = Date.now();
+    const runThrottledPoll = () => {
+      const now = Date.now();
+      if (now - lastPollMs < 5000) return;
+      lastPollMs = now;
+      doPoll();
+    };
+
+    const interval = setInterval(runThrottledPoll, 45000);
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") doPoll();
+      if (document.visibilityState === "visible") runThrottledPoll();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 

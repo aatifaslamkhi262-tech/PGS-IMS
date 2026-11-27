@@ -109,8 +109,20 @@ export default function GateKioskPage() {
 
   useEffect(() => {
     fetchKioskStatus();
-    const interval = setInterval(fetchKioskStatus, 15000);
-    return () => clearInterval(interval);
+    let lastFetchMs = Date.now();
+    const triggerIfVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastFetchMs < 5000) return;
+      lastFetchMs = now;
+      fetchKioskStatus();
+    };
+    const interval = setInterval(triggerIfVisible, 30000);
+    document.addEventListener("visibilitychange", triggerIfVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", triggerIfVisible);
+    };
   }, [locationId]);
 
   // Live Clock Ticker synced with Server Time

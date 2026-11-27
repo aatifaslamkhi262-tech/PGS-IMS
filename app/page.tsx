@@ -1029,16 +1029,24 @@ function DashboardQueueWidget() {
 
   useEffect(() => {
     fetchQueue();
-    // Low-frequency fallback poll (45s) only when tab is visible to prevent Vercel invocation spikes
+    let lastQueueFetchMs = Date.now();
+    const fetchQueueThrottled = () => {
+      const now = Date.now();
+      if (now - lastQueueFetchMs < 3000) return;
+      lastQueueFetchMs = now;
+      fetchQueue();
+    };
+
+    // Low-frequency fallback poll (45s) only when tab is visible
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
-        fetchQueue();
+        fetchQueueThrottled();
       }
     }, 45000);
 
-    const onFocus = () => fetchQueue();
+    const onFocus = () => fetchQueueThrottled();
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") fetchQueue();
+      if (document.visibilityState === "visible") fetchQueueThrottled();
     };
 
     window.addEventListener("focus", onFocus);

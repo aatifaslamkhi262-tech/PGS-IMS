@@ -43,11 +43,13 @@ export async function GET(req: NextRequest) {
 
       const matchingInvoices = await Invoice.find({ invoiceNumber: searchRegex })
         .select("sale invoiceNumber")
+        .limit(200)
         .lean();
       const invoiceSaleIds = matchingInvoices.map((inv: any) => inv.sale);
 
       const serialMatchingSales = await Sale.find({ "items.serialNumbers": searchRegex })
         .select("_id")
+        .limit(200)
         .lean();
       const serialSaleIds = serialMatchingSales.map((s: any) => s._id);
 

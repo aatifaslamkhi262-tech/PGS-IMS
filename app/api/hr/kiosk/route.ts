@@ -10,6 +10,9 @@ import {
   flagStaleMissingCheckouts,
 } from "@/lib/hr/attendanceEngine";
 
+const STALE_CHECKOUT_THROTTLE_MS = 10 * 60 * 1000; // Run stale checkout scan at most once every 10 minutes
+let lastStaleCheckoutCheckMs = 0;
+
 export async function GET(req: NextRequest) {
   try {
     await dbConnect();
@@ -22,7 +25,11 @@ export async function GET(req: NextRequest) {
     }
 
     const now = new Date();
-    await flagStaleMissingCheckouts(now);
+    const nowMs = now.getTime();
+    if (nowMs - lastStaleCheckoutCheckMs >= STALE_CHECKOUT_THROTTLE_MS) {
+      lastStaleCheckoutCheckMs = nowMs;
+      await flagStaleMissingCheckouts(now);
+    }
     const todayStr = toPKTDateString(now);
 
     const { searchParams } = new URL(req.url);

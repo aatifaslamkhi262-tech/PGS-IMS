@@ -142,6 +142,14 @@ export async function checkLoginRateLimit(
   }
 
   const now = Date.now();
+  // Prune expired entries on long-running Node processes to prevent unbounded Map growth
+  if (memoryLoginAttempts.size > 1000) {
+    for (const [k, entry] of memoryLoginAttempts.entries()) {
+      if (now > entry.resetAt) {
+        memoryLoginAttempts.delete(k);
+      }
+    }
+  }
   const existing = memoryLoginAttempts.get(key);
   if (!existing || now > existing.resetAt) {
     memoryLoginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });

@@ -988,16 +988,24 @@ function SalesWorkspaceContent() {
   useEffect(() => {
     if (mode === "QUEUE") {
       fetchQueue(false);
+      let lastQueueFetchMs = Date.now();
+      const fetchQueueThrottled = () => {
+        const now = Date.now();
+        if (now - lastQueueFetchMs < 3000) return;
+        lastQueueFetchMs = now;
+        fetchQueue(true);
+      };
+
       // Low-frequency fallback poll (45s) only when tab is active/visible
       const interval = setInterval(() => {
         if (document.visibilityState === "visible") {
-          fetchQueue(true);
+          fetchQueueThrottled();
         }
       }, 45000);
 
-      const onFocus = () => fetchQueue(true);
+      const onFocus = () => fetchQueueThrottled();
       const onVisibilityChange = () => {
-        if (document.visibilityState === "visible") fetchQueue(true);
+        if (document.visibilityState === "visible") fetchQueueThrottled();
       };
 
       window.addEventListener("focus", onFocus);

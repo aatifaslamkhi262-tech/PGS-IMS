@@ -5,6 +5,9 @@ import { generateTransferNumber, validateTransferSerials } from "@/lib/stockTran
 import { verifyRole } from "@/lib/auth/rbac";
 import { buildSafeRegex } from "@/lib/security";
 
+const CANCELLED_SYNC_THROTTLE_MS = 5 * 60 * 1000; // Run cancelled transfer stock sync at most once every 5 minutes
+let lastCancelledSyncMs = 0;
+
 export async function GET(req: NextRequest) {
   try {
     await dbConnect();
@@ -13,9 +16,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     }
 
-    // Auto-sync any unrestored stock for cancelled or rejected transfers
-    const { syncUnrestoredCancelledTransfers } = await import("@/lib/stockTransfer");
-    await syncUnrestoredCancelledTransfers().catch(console.error);
+    // Auto-sync any unrestored stock for cancelled or rejected transfers (throttled)
+    const nowMs = Date.now();
+    if (nowMs - lastCancelledSyncMs >= CANCELLED_SYNC_THROTTLE_MS) {
+      lastCancelledSyncMs = nowMs;
+      const { syncUnrestoredCancelledTransfers } = await import("@/lib/stockTransfer");
+      await syncUnrestoredCancelledTransfers().catch(console.error);
+    }
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || "";
@@ -71,6 +78,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const rawLimit = parseInt(searchParams.get("limit") || "200", 10);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, rawLimit) : 200;
+
     const transfers = await StockTransfer.find(query)
       .populate("sourceLocation", "name code type")
       .populate("destinationLocation", "name code type")
@@ -78,6 +88,7 @@ export async function GET(req: NextRequest) {
       .populate("carrierUser", "name username role")
       .populate("linkedOriginalTransfer", "transferNumber status")
       .sort({ createdAt: -1 })
+      .limit(limit)
       .lean();
 
     const { batchCalculateProductWeightedPricing, resolveProductEffectivePricing } = await import("@/lib/pricing");

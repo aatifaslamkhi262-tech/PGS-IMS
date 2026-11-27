@@ -8,7 +8,27 @@ import { escapeHtml, escapeJsString, sanitizeImageUrl, safeServerError } from "@
 import fs from "fs";
 import path from "path";
 import cp from "child_process";
+import util from "util";
 import os from "os";
+
+const execFileAsync = util.promisify(cp.execFile);
+
+let cachedCardAssets: { logoB64: string; frontBgB64: string; backBgB64: string } | null = null;
+
+async function getCardStaticAssets() {
+  if (cachedCardAssets) return cachedCardAssets;
+  const [logoBuf, frontBuf, backBuf] = await Promise.all([
+    fs.promises.readFile(path.resolve("public/card/logo-trimmed.png")),
+    fs.promises.readFile(path.resolve("public/card/front-bg.png")),
+    fs.promises.readFile(path.resolve("public/card/back-bg.png")),
+  ]);
+  cachedCardAssets = {
+    logoB64: logoBuf.toString("base64"),
+    frontBgB64: frontBuf.toString("base64"),
+    backBgB64: backBuf.toString("base64"),
+  };
+  return cachedCardAssets;
+}
 
 export async function GET(req: NextRequest) {
   let tempHtml = "";
@@ -81,10 +101,8 @@ export async function GET(req: NextRequest) {
       : "#FFD400";
     const roleTextColor = isRoleAdmin || isRoleManager ? "#ffffff" : "#0a0a0a";
 
-    // Load assets as base64
-    const logoB64 = fs.readFileSync(path.resolve("public/card/logo-trimmed.png")).toString("base64");
-    const frontBgB64 = fs.readFileSync(path.resolve("public/card/front-bg.png")).toString("base64");
-    const backBgB64 = fs.readFileSync(path.resolve("public/card/back-bg.png")).toString("base64");
+    // Load static card assets from in-memory cache (avoids repeated sync disk reads)
+    const { logoB64, frontBgB64, backBgB64 } = await getCardStaticAssets();
 
     // Fetch dynamic signature from MongoDB HRSettings, fallback to private file (never public/)
     let signDataUrl = "";
@@ -102,7 +120,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (!signDataUrl && fs.existsSync(path.resolve("private/card/admin-signature.png"))) {
-      const b64 = fs.readFileSync(path.resolve("private/card/admin-signature.png")).toString("base64");
+      const b64 = (await fs.promises.readFile(path.resolve("private/card/admin-signature.png"))).toString("base64");
       signDataUrl = `data:image/png;base64,${b64}`;
     }
 
@@ -313,14 +331,19 @@ export async function GET(req: NextRequest) {
     tempHtml = path.join(os.tmpdir(), `temp_card_${safeFilenameUid}_${uniqueSuffix}.html`);
     tempPdf = path.join(os.tmpdir(), `temp_card_${safeFilenameUid}_${uniqueSuffix}.pdf`);
 
-    const edgePath = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
-    const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-    const browserPath = fs.existsSync(edgePath) ? edgePath : fs.existsSync(chromePath) ? chromePath : null;
+    const browserCandidates = [
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    ];
+    const browserPath = browserCandidates.find((p) => fs.existsSync(p)) || null;
 
     if (browserPath) {
-      fs.writeFileSync(tempHtml, printHtml, "utf8");
+      await fs.promises.writeFile(tempHtml, printHtml, "utf8");
       try {
-        cp.execFileSync(
+        await execFileAsync(
           browserPath,
           [
             "--headless",
@@ -330,11 +353,11 @@ export async function GET(req: NextRequest) {
             `--print-to-pdf=${tempPdf}`,
             `file:///${tempHtml.replace(/\\/g, "/")}`,
           ],
-          { stdio: "ignore" }
+          { timeout: 15000 }
         );
 
         if (fs.existsSync(tempPdf)) {
-          const pdfBuffer = fs.readFileSync(tempPdf);
+          const pdfBuffer = await fs.promises.readFile(tempPdf);
           return new NextResponse(pdfBuffer, {
             status: 200,
             headers: {
