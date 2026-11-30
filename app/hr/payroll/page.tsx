@@ -696,18 +696,32 @@ export default function HRPayrollPage() {
                         </div>
                       </td>
                       <td className="p-3 text-center">
-                        <div className="font-mono text-slate-200">
-                          {r.lateArrivalsCount || 0} lates
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {r.latePenaltyDays > 0 ? (
-                            <span className="text-rose-400 font-bold">
-                              -{r.latePenaltyDays}d cut (PKR {r.lateDeduction?.toLocaleString()})
+                        {r.employee?.latePenaltyEnabled === true ||
+                        (r.lateDeduction || 0) > 0 ? (
+                          <>
+                            <div className="font-mono text-slate-200">
+                              {r.lateArrivalsCount || 0} lates
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {r.latePenaltyDays > 0 ? (
+                                <span className="text-rose-400 font-bold">
+                                  -{r.latePenaltyDays}d cut (PKR {r.lateDeduction?.toLocaleString()})
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">0 penalty</span>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div>
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[10px] font-semibold">
+                              Rule OFF
                             </span>
-                          ) : (
-                            <span className="text-slate-500">0 penalty</span>
-                          )}
-                        </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              Hours Only (PKR 0)
+                            </div>
+                          </div>
+                        )}
                       </td>
                       <td className="p-3 text-right font-mono text-rose-400">
                         {totalShortAndLeave > 0

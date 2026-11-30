@@ -38,6 +38,7 @@ export interface IEmployee {
   monthlyOffQuota: number;    // e.g. 1, 2, 4 offs per month
   monthlyHalfDayQuota?: number; // e.g. 1 or 2 half-days per month (counted at 50% target hours)
   holidayOffAllowed?: boolean; // true only for staff who get Gazetted/Public Holiday offs (e.g. Ayan Hashmi)
+  latePenaltyEnabled?: boolean; // default false (temporarily OFF; enable per employee to apply late marks & 3-late = 1-day deduction)
 
   // Backup 4-digit PIN (Hashed, locked 15m after 3 failed tries)
   pinHash?: string;
@@ -194,6 +195,10 @@ const EmployeeSchema: Schema = new Schema(
       max: 31,
     },
     holidayOffAllowed: {
+      type: Boolean,
+      default: false,
+    },
+    latePenaltyEnabled: {
       type: Boolean,
       default: false,
     },

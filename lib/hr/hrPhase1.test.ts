@@ -102,6 +102,7 @@ describe("HR Phase 1 — Foundation, Custom Schedules & Edge Cases", () => {
       requiredDailyHours: 10,
       graceMinutes: 15,
       halfDayMinutes: 90,
+      latePenaltyEnabled: true,
     };
 
     // Staff scanned at 10:45 AM PKT (05:45 UTC) because PC was off, but claimed 09:55 AM PKT (04:55 UTC)
@@ -164,6 +165,57 @@ describe("HR Phase 1 — Foundation, Custom Schedules & Edge Cases", () => {
     expect(att.lateMinutes).toBe(0);
     expect(att.workedMinutes).toBe(190);
     expect(att.status).toBe("PRESENT");
+  });
+
+  it("Option A (Default OFF): FIXED_SHIFT staff with latePenaltyEnabled=false are graded purely on Total Hours with zero late marks", () => {
+    const employeeOff: any = {
+      dutyType: "FIXED_SHIFT",
+      shiftStartTime: "10:00",
+      shiftEndTime: "20:00",
+      requiredDailyHours: 10,
+      graceMinutes: 15,
+      halfDayMinutes: 180,
+      latePenaltyEnabled: false,
+    };
+
+    // Arrives 4 hours late (2:00 PM PKT / 09:00 UTC) but works full 10 hours until midnight PKT (19:00 UTC)
+    const attFullHours: any = {
+      date: "2026-11-15",
+      checkIn: new Date("2026-11-15T09:00:00.000Z"),
+      checkOut: new Date("2026-11-15T19:00:00.000Z"),
+      claimedArrivalStatus: "NONE",
+      breaks: [],
+      flags: ["HALF_DAY_LATE", "LATE_ARRIVAL"],
+    };
+
+    recomputeAttendanceRecord(employeeOff, attFullHours, {
+      isWeeklyOff: false,
+      isHoliday: false,
+    });
+    expect(attFullHours.lateMinutes).toBe(0);
+    expect(attFullHours.workedMinutes).toBe(600);
+    expect(attFullHours.status).toBe("PRESENT");
+    expect(attFullHours.flags).not.toContain("LATE_ARRIVAL");
+    expect(attFullHours.flags).not.toContain("HALF_DAY_LATE");
+
+    // Arrives late and works only 8 hours (2h short vs 10h target) -> SHORT_HOURS, not LATE
+    const attShortHours: any = {
+      date: "2026-11-16",
+      checkIn: new Date("2026-11-16T07:00:00.000Z"), // 12:00 PKT
+      checkOut: new Date("2026-11-16T15:00:00.000Z"), // 20:00 PKT (8h)
+      claimedArrivalStatus: "NONE",
+      breaks: [],
+      flags: ["LATE_ARRIVAL"],
+    };
+
+    recomputeAttendanceRecord(employeeOff, attShortHours, {
+      isWeeklyOff: false,
+      isHoliday: false,
+    });
+    expect(attShortHours.lateMinutes).toBe(0);
+    expect(attShortHours.shortMinutes).toBe(120);
+    expect(attShortHours.status).toBe("SHORT_HOURS");
+    expect(attShortHours.flags).not.toContain("LATE_ARRIVAL");
   });
 });
 

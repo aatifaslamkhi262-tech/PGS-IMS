@@ -116,6 +116,7 @@ export default function HREmployeesPage() {
   const [monthlyOffQuota, setMonthlyOffQuota] = useState("4");
   const [monthlyHalfDayQuota, setMonthlyHalfDayQuota] = useState("0");
   const [holidayOffAllowed, setHolidayOffAllowed] = useState(false);
+  const [latePenaltyEnabled, setLatePenaltyEnabled] = useState(false);
 
   // PIN & Card
   const [pin, setPin] = useState("");
@@ -234,6 +235,7 @@ export default function HREmployeesPage() {
     setMonthlyOffQuota("4");
     setMonthlyHalfDayQuota("0");
     setHolidayOffAllowed(false);
+    setLatePenaltyEnabled(false);
     setPin("");
     setAutoIssueCard(true);
     setEditReason("");
@@ -275,6 +277,7 @@ export default function HREmployeesPage() {
     setMonthlyOffQuota(String(emp.monthlyOffQuota ?? 4));
     setMonthlyHalfDayQuota(String(emp.monthlyHalfDayQuota ?? 0));
     setHolidayOffAllowed(Boolean(emp.holidayOffAllowed));
+    setLatePenaltyEnabled(Boolean(emp.latePenaltyEnabled));
     setPin("");
     setEditReason("Updated staff schedule / profile");
     setShowModal(true);
@@ -360,6 +363,7 @@ export default function HREmployeesPage() {
         monthlyOffQuota: Number(monthlyOffQuota ?? 0),
         monthlyHalfDayQuota: Number(monthlyHalfDayQuota ?? 0),
         holidayOffAllowed,
+        latePenaltyEnabled,
         pin: pin.trim() || undefined,
         autoIssueCard,
         reason: editReason.trim() || "Profile update",
@@ -618,6 +622,17 @@ export default function HREmployeesPage() {
                           {emp.dutyType === "FLEXIBLE_HOURS"
                             ? "Flexible Timing (Part-Time)"
                             : `${emp.shiftStartTime} – ${emp.shiftEndTime} (${emp.graceMinutes}m grace)`}
+                        </div>
+                        <div className="mt-1">
+                          {emp.latePenaltyEnabled ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[10px] font-bold">
+                              Late Cut: ON (3 Lates = 1d)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[10px] font-semibold">
+                              Late Cut: OFF (Hours Only)
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1278,7 +1293,7 @@ export default function HREmployeesPage() {
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-slate-800/80">
+                <div className="pt-2 border-t border-slate-800/80 space-y-3">
                   <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1293,6 +1308,44 @@ export default function HREmployeesPage() {
                       (Deduct registered holidays from monthly target hours)
                     </span>
                   </label>
+
+                  {/* Per-Employee Late Arrival Penalty Toggle */}
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-800 bg-slate-900/70">
+                    <div>
+                      <div className="text-xs font-bold text-slate-100 flex items-center gap-2">
+                        <span>Late Arrival Penalty (3 Lates = 1 Day Cut)</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            latePenaltyEnabled
+                              ? "bg-amber-950 text-amber-300 border border-amber-800"
+                              : "bg-slate-800 text-slate-400 border border-slate-700"
+                          }`}
+                        >
+                          {latePenaltyEnabled ? "ON" : "OFF"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {latePenaltyEnabled
+                          ? "Active: Late arrivals are marked and 3 lates deduct 1 day salary."
+                          : "OFF (Default): Works strictly on Total Working Hours — no Late marks and no 3-late deduction."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={latePenaltyEnabled}
+                      onClick={() => setLatePenaltyEnabled((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                        latePenaltyEnabled ? "bg-amber-500" : "bg-slate-700"
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                          latePenaltyEnabled ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
               </div>
 

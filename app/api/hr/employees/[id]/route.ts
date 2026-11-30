@@ -44,6 +44,7 @@ export async function PATCH(
       monthlyOffQuota: existing.monthlyOffQuota,
       monthlyHalfDayQuota: existing.monthlyHalfDayQuota,
       holidayOffAllowed: existing.holidayOffAllowed,
+      latePenaltyEnabled: Boolean(existing.latePenaltyEnabled),
     };
 
     if (body.name !== undefined) existing.name = body.name.trim();
@@ -92,6 +93,8 @@ export async function PATCH(
       existing.monthlyHalfDayQuota = Number(body.monthlyHalfDayQuota ?? 0);
     if (body.holidayOffAllowed !== undefined)
       existing.holidayOffAllowed = Boolean(body.holidayOffAllowed);
+    if (body.latePenaltyEnabled !== undefined)
+      existing.latePenaltyEnabled = Boolean(body.latePenaltyEnabled);
 
     // CNIC encryption if provided
     if (body.cnic && String(body.cnic).trim()) {
@@ -127,6 +130,7 @@ export async function PATCH(
       monthlyOffQuota: existing.monthlyOffQuota,
       monthlyHalfDayQuota: existing.monthlyHalfDayQuota,
       holidayOffAllowed: existing.holidayOffAllowed,
+      latePenaltyEnabled: Boolean(existing.latePenaltyEnabled),
     };
 
     await recordHRAuditLog({

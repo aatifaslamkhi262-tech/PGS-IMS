@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     const payrolls = await MonthlyPayroll.find(query)
       .populate(
         "employee",
-        "name employeeCode designation location photoUrl baseSalary"
+        "name employeeCode designation location photoUrl baseSalary latePenaltyEnabled"
       )
       .populate("location", "name code")
       .sort({ employeeName: 1 })

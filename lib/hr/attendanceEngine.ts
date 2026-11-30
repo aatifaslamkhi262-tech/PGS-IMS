@@ -273,11 +273,14 @@ export function recomputeAttendanceRecord(
     return att;
   }
 
-  // Evaluate late arrival for FIXED_SHIFT employees (FLEXIBLE_HOURS has no fixed arrival time)
+  // Evaluate late arrival only for FIXED_SHIFT employees who have latePenaltyEnabled === true
+  // When latePenaltyEnabled is false/unset (default), work purely on Total Hours (Option A: Full Late Off)
   let lateMinutes = 0;
   let isHalfDayByLate = false;
+  const isLateRuleActive =
+    employee.dutyType === "FIXED_SHIFT" && employee.latePenaltyEnabled === true;
 
-  if (employee.dutyType === "FIXED_SHIFT") {
+  if (isLateRuleActive) {
     const shiftStartMins = parseTimeToMinutes(employee.shiftStartTime || "10:00");
     const checkInParts = getPKTTimeParts(effectiveCheckIn);
     const arrivalMins = checkInParts.totalMinutesOfDay;

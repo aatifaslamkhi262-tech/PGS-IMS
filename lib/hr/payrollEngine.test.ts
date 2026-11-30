@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { calculatePayrollFigures } from "./payrollEngine";
 
 describe("Payroll Engine - Method A & Attendance Business Rules", () => {
-  it("Rule 1: 3 Late arrivals = 1 day salary cut", () => {
+  it("Rule 1 (when latePenaltyEnabled=true): 3 Late arrivals = 1 day salary cut", () => {
     const result3Lates = calculatePayrollFigures({
       baseSalary: 60000,
       requiredDailyHours: 8,
@@ -11,6 +11,7 @@ describe("Payroll Engine - Method A & Attendance Business Rules", () => {
       calendarDays: 31,
       clockedWorkedMinutes: 208 * 60,
       lateArrivalsCount: 3,
+      latePenaltyEnabled: true,
       unpaidLeaveDays: 0,
       approvedOvertimeMinutes: 0,
       advanceDeduction: 0,
@@ -29,6 +30,7 @@ describe("Payroll Engine - Method A & Attendance Business Rules", () => {
       calendarDays: 31,
       clockedWorkedMinutes: 208 * 60,
       lateArrivalsCount: 5,
+      latePenaltyEnabled: true,
       unpaidLeaveDays: 0,
       approvedOvertimeMinutes: 0,
       advanceDeduction: 0,
@@ -44,12 +46,51 @@ describe("Payroll Engine - Method A & Attendance Business Rules", () => {
       calendarDays: 31,
       clockedWorkedMinutes: 208 * 60,
       lateArrivalsCount: 6,
+      latePenaltyEnabled: true,
       unpaidLeaveDays: 0,
       approvedOvertimeMinutes: 0,
       advanceDeduction: 0,
     });
     expect(result6Lates.latePenaltyDays).toBe(2);
     expect(result6Lates.lateDeduction).toBe(4000);
+  });
+
+  it("Late Penalty OFF (default): 3 or 6 late arrivals incur 0 penalty and salary relies purely on Total Hours", () => {
+    const resultOffDefault = calculatePayrollFigures({
+      baseSalary: 60000,
+      requiredDailyHours: 8,
+      targetHours: 208,
+      scheduledWorkingDays: 26,
+      calendarDays: 31,
+      clockedWorkedMinutes: 208 * 60,
+      lateArrivalsCount: 6,
+      unpaidLeaveDays: 0,
+      approvedOvertimeMinutes: 0,
+      advanceDeduction: 0,
+    });
+
+    expect(resultOffDefault.latePenaltyDays).toBe(0);
+    expect(resultOffDefault.lateDeduction).toBe(0);
+    expect(resultOffDefault.netSalary).toBe(60000);
+
+    const resultOffExplicit = calculatePayrollFigures({
+      baseSalary: 60000,
+      requiredDailyHours: 8,
+      targetHours: 208,
+      scheduledWorkingDays: 26,
+      calendarDays: 31,
+      clockedWorkedMinutes: 200 * 60, // 8 hours short -> Rs 2000 short deduction only
+      lateArrivalsCount: 9,
+      latePenaltyEnabled: false,
+      unpaidLeaveDays: 0,
+      approvedOvertimeMinutes: 0,
+      advanceDeduction: 0,
+    });
+
+    expect(resultOffExplicit.latePenaltyDays).toBe(0);
+    expect(resultOffExplicit.lateDeduction).toBe(0);
+    expect(resultOffExplicit.shortHoursDeduction).toBe(2000);
+    expect(resultOffExplicit.netSalary).toBe(58000);
   });
 
   it("Rule 2 & 3 (Method A): Extra time on other days / off-day duty compensates for short hours/half days", () => {

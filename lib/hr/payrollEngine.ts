@@ -21,6 +21,7 @@ export interface PayrollCalculationInput {
   calendarDays: number;
   clockedWorkedMinutes: number;
   lateArrivalsCount: number;
+  latePenaltyEnabled?: boolean;
   paidLeaveDays?: number;
   unpaidLeaveDays: number;
   approvedOvertimeMinutes: number;
@@ -86,9 +87,14 @@ export function calculatePayrollFigures(
     shortHoursDeduction = Math.round(shortHours * hourlyRate);
   }
 
-  // 2. Rule: 3 Late marks = 1 absent day salary deduction
-  const latePenaltyDays = Math.floor(input.lateArrivalsCount / 3);
-  const lateDeduction = Math.round(latePenaltyDays * dailyRate);
+  // 2. Rule: 3 Late marks = 1 absent day salary deduction (ONLY when latePenaltyEnabled is explicitly true)
+  const lateRuleEnabled = input.latePenaltyEnabled === true;
+  const latePenaltyDays = lateRuleEnabled
+    ? Math.floor(input.lateArrivalsCount / 3)
+    : 0;
+  const lateDeduction = lateRuleEnabled
+    ? Math.round(latePenaltyDays * dailyRate)
+    : 0;
 
   // 3. Unpaid leaves (offset if employee worked surplus hours beyond effectiveTargetHours under Method A)
   const surplusHours = Math.max(0, clockedWorkedHours - effectiveTargetHours);
@@ -273,8 +279,9 @@ export async function computeEmployeeMonthlyPayroll(
       workedOnDayOffCount++;
     }
 
-    // Count as late mark only if not already penalized as HALF_DAY
+    // Count as late mark only if employee has latePenaltyEnabled === true AND not already penalized as HALF_DAY
     if (
+      employee.latePenaltyEnabled === true &&
       att.status !== "HALF_DAY" &&
       !att.flags?.includes("HALF_DAY_LATE") &&
       (att.status === "LATE" || att.flags?.includes("LATE_ARRIVAL"))
@@ -376,6 +383,7 @@ export async function computeEmployeeMonthlyPayroll(
     calendarDays: targetMetrics.calendarDays,
     clockedWorkedMinutes,
     lateArrivalsCount,
+    latePenaltyEnabled: employee.latePenaltyEnabled === true,
     paidLeaveDays,
     unpaidLeaveDays,
     approvedOvertimeMinutes,

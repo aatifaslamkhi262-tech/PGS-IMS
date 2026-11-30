@@ -179,6 +179,7 @@ export async function POST(req: NextRequest) {
           offPolicy: "WEEKLY_FIXED",
           weeklyOffDays: [0],
           monthlyOffQuota: 4,
+          latePenaltyEnabled: false,
           activeCardUid: cardUid,
         });
 
@@ -248,6 +249,7 @@ export async function POST(req: NextRequest) {
       monthlyOffQuota,
       monthlyHalfDayQuota,
       holidayOffAllowed,
+      latePenaltyEnabled,
       pin,
       autoIssueCard = true,
     } = body;
@@ -334,6 +336,7 @@ export async function POST(req: NextRequest) {
       monthlyOffQuota: Number(monthlyOffQuota ?? 4),
       monthlyHalfDayQuota: Number(monthlyHalfDayQuota ?? 0),
       holidayOffAllowed: Boolean(holidayOffAllowed),
+      latePenaltyEnabled: Boolean(latePenaltyEnabled),
       pinHash,
       hasPin,
       activeCardUid: initialCardUid,
