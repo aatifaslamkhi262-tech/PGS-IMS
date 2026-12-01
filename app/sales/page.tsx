@@ -3428,7 +3428,7 @@ function SalesWorkspaceContent() {
                     onChange={setAdvancePayment}
                     targetAmount={advanceTotalPrice}
                     allowEditableSingleAmount={true}
-                    includeExchangeCredit={false}
+                    includeExchangeCredit={true}
                     label="Advance Deposit Payment *"
                     singleAmountLabel="Advance Deposit Received (PKR) *"
                     accent="purple"
@@ -4950,7 +4950,7 @@ function SalesWorkspaceContent() {
                       value={queuePayment}
                       onChange={setQueuePayment}
                       targetAmount={mFinal}
-                      includeExchangeCredit={false}
+                      includeExchangeCredit={true}
                       label="Select Payment Collection Method:"
                       accent="indigo"
                     />

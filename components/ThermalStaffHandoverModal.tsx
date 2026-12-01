@@ -11,6 +11,12 @@ export interface StaffHandoverData {
   realizedSales: number;
   cogs: number;
   realizedProfit: number;
+  cash?: number;
+  online?: number;
+  card?: number;
+  exchangeCredit?: number;
+  directStockIn?: number;
+  exchangeStockIn?: number;
   accruedSales: number;
   accruedProfit: number;
   attributedInvoices: Array<{
@@ -145,7 +151,7 @@ export const ThermalStaffHandoverModal: React.FC<ThermalStaffHandoverModalProps>
               FINANCIAL SUMMARY
             </p>
             <div className="flex justify-between font-bold text-[11px]">
-              <span>REALIZED SALES (CASH):</span>
+              <span>REALIZED SALES:</span>
               <span>Rs. {handoverData.realizedSales.toLocaleString()}</span>
             </div>
             <div className="flex justify-between text-[10px]">
@@ -168,6 +174,45 @@ export const ThermalStaffHandoverModal: React.FC<ThermalStaffHandoverModalProps>
                   <span>Rs. {handoverData.accruedProfit.toLocaleString()}</span>
                 </div>
               </>
+            )}
+          </div>
+
+          {/* Payment & Stock-In Breakdown */}
+          <div className="space-y-1 py-1 border-b border-dashed border-black">
+            <p className="text-[10px] font-bold uppercase underline text-center">
+              PAYMENT & STOCK-IN BREAKDOWN
+            </p>
+            <div className="flex justify-between font-bold text-[11px]">
+              <span>Cash Collected:</span>
+              <span>Rs. {(handoverData.cash ?? 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between text-[10px]">
+              <span>Online / Bank:</span>
+              <span>Rs. {(handoverData.online ?? 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between text-[10px]">
+              <span>Card:</span>
+              <span>Rs. {(handoverData.card ?? 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between font-bold text-[10px]">
+              <span>Exchange Credit:</span>
+              <span>Rs. {(handoverData.exchangeCredit ?? 0).toLocaleString()}</span>
+            </div>
+            {((handoverData.directStockIn ?? 0) > 0 || (handoverData.exchangeStockIn ?? 0) > 0) && (
+              <div className="pt-1 mt-1 border-t border-dotted border-black space-y-0.5">
+                {(handoverData.directStockIn ?? 0) > 0 && (
+                  <div className="flex justify-between text-[10px]">
+                    <span>Direct Stock-In:</span>
+                    <span>Rs. {(handoverData.directStockIn ?? 0).toLocaleString()}</span>
+                  </div>
+                )}
+                {(handoverData.exchangeStockIn ?? 0) > 0 && (
+                  <div className="flex justify-between text-[10px]">
+                    <span>Exchange Stock-In:</span>
+                    <span>Rs. {(handoverData.exchangeStockIn ?? 0).toLocaleString()}</span>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -154,6 +154,7 @@ export default function DailyClosingReportPage() {
         const smMap: Record<
           string,
           {
+            salesmanId?: string;
             name: string;
             branchName: string;
             salesCount: number;
@@ -174,9 +175,11 @@ export default function DailyClosingReportPage() {
         for (const s of data.data.rawSales || []) {
           const isWeb = s.saleSource === "WEBSITE";
           const smKey = isWeb ? "Website Orders" : (s.salesmanName || "Direct Counter");
+          const saleSalesmanId = !isWeb && s.salesman ? String(s.salesman) : undefined;
 
           if (!smMap[smKey]) {
             smMap[smKey] = {
+              salesmanId: saleSalesmanId,
               name: smKey,
               branchName: s.locationName || "",
               salesCount: 0,
@@ -192,6 +195,8 @@ export default function DailyClosingReportPage() {
               accruedSales: 0,
               accruedProfit: 0,
             };
+          } else if (!smMap[smKey].salesmanId && saleSalesmanId) {
+            smMap[smKey].salesmanId = saleSalesmanId;
           }
           smMap[smKey].salesCount += 1;
           const delivery = Number(s.deliveryCharges || 0);
@@ -207,21 +212,26 @@ export default function DailyClosingReportPage() {
             smMap[smKey].revenue += productSales;
             smMap[smKey].cogs += s.totalCost || 0;
             smMap[smKey].profit += saleProfit;
-          }
 
-          const pb = s.paymentBreakdown || {};
-          smMap[smKey].cash += Number(pb.cash || 0);
-          smMap[smKey].online += Number(pb.online || 0);
-          smMap[smKey].card += Number(pb.card || 0);
-          smMap[smKey].exchangeCredit += Number(pb.exchangeCredit || 0);
+            const pb = s.paymentBreakdown || {};
+            smMap[smKey].cash += Number(pb.cash || 0);
+            smMap[smKey].online += Number(pb.online || 0);
+            smMap[smKey].card += Number(pb.card || 0);
+            smMap[smKey].exchangeCredit += Number(pb.exchangeCredit || 0);
+          }
         }
 
-        // Merge Stock-In attribution from Purchase Invoices
-        for (const [, stIn] of Object.entries(stockInBySalesman)) {
-          const sName = (stIn as any).salesmanName || "Assigned Staff";
-          const matchedKey = Object.keys(smMap).find((k) => k.toLowerCase().startsWith(sName.toLowerCase())) || sName;
+        // Merge Stock-In attribution from Purchase Invoices (match by exact salesmanId first, then exact trimmed name)
+        for (const [stKey, stIn] of Object.entries(stockInBySalesman)) {
+          const sName = String((stIn as any).salesmanName || "Assigned Staff").trim();
+          const normalizedName = sName.toLowerCase();
+          const matchedKey =
+            Object.keys(smMap).find((k) => smMap[k].salesmanId && smMap[k].salesmanId === stKey) ||
+            Object.keys(smMap).find((k) => k.trim().toLowerCase() === normalizedName) ||
+            sName;
           if (!smMap[matchedKey]) {
             smMap[matchedKey] = {
+              salesmanId: /^[0-9a-f]{24}$/i.test(stKey) ? stKey : undefined,
               name: matchedKey,
               branchName: "",
               salesCount: 0,
@@ -395,12 +405,16 @@ export default function DailyClosingReportPage() {
 
     const attributedInvoices = rawSales
       .filter((s: any) => {
-        if (sm.name === "Direct Counter") {
-          return !s.salesman;
+        if (sm.name === "Website Orders") {
+          return s.saleSource === "WEBSITE";
         }
+        if (sm.name === "Direct Counter") {
+          return !s.salesman && s.saleSource !== "WEBSITE";
+        }
+        if (s.saleSource === "WEBSITE") return false;
         return (
-          s.salesmanName === sm.name ||
-          (s.salesman && s.salesman.toString() === sm.id?.toString())
+          (sm.salesmanId && s.salesman && s.salesman.toString() === sm.salesmanId.toString()) ||
+          (s.salesmanName || "").trim().toLowerCase() === String(sm.name || "").trim().toLowerCase()
         );
       })
       .map((s: any) => ({
@@ -418,6 +432,12 @@ export default function DailyClosingReportPage() {
       realizedSales: sm.revenue || 0,
       cogs: sm.cogs || 0,
       realizedProfit: sm.profit || 0,
+      cash: sm.cash || 0,
+      online: sm.online || 0,
+      card: sm.card || 0,
+      exchangeCredit: sm.exchangeCredit || 0,
+      directStockIn: sm.directStockIn || 0,
+      exchangeStockIn: sm.exchangeStockIn || 0,
       accruedSales: sm.accruedSales || 0,
       accruedProfit: sm.accruedProfit || 0,
       attributedInvoices,

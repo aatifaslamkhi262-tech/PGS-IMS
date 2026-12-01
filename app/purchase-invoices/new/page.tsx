@@ -73,9 +73,10 @@ export default function NewPurchaseInvoicePage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(
-    new Date().toISOString().substring(0, 10)
-  );
+  const getPKTDateString = () =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+
+  const [invoiceDate, setInvoiceDate] = useState(() => getPKTDateString());
   const [notes, setNotes] = useState("");
 
   // Product Selection & Line Items
@@ -101,7 +102,7 @@ export default function NewPurchaseInvoicePage() {
   };
 
   const generateRefNumber = (type: "SUPPLIER_PURCHASE" | "CUSTOMER_BUYBACK" | "CUSTOMER_RETURN") => {
-    const dateStr = new Date().toISOString().substring(0, 10).replace(/-/g, "");
+    const dateStr = getPKTDateString().replace(/-/g, "");
     const randomSuffix = Math.floor(100 + Math.random() * 900);
     if (type === "CUSTOMER_BUYBACK") {
       return `BB-${dateStr}-${randomSuffix}`;
@@ -618,7 +619,7 @@ export default function NewPurchaseInvoicePage() {
                         onClick={() => {
                           setIntakePurpose("EXCHANGE_INTAKE");
                           if (!invoiceNumber || /^(BB-|EX-|RET-)/.test(invoiceNumber)) {
-                            const dateStr = new Date().toISOString().substring(0, 10).replace(/-/g, "");
+                            const dateStr = getPKTDateString().replace(/-/g, "");
                             setInvoiceNumber(`EX-${dateStr}-${Math.floor(100 + Math.random() * 900)}`);
                           }
                         }}

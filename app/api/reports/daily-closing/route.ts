@@ -77,9 +77,9 @@ export async function GET(req: NextRequest) {
     const purchaseInvoiceQuery: any = {
       $or: [
         { invoiceDate: { $gte: startDate, $lte: endDate } },
-        { createdAt: { $gte: startDate, $lte: endDate } },
+        { invoiceDate: null, createdAt: { $gte: startDate, $lte: endDate } },
       ],
-      status: { $ne: "Rejected" },
+      status: { $nin: ["Draft", "Rejected"] },
     };
     if (locationId !== "ALL") {
       purchaseInvoiceQuery.$and = [
@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
     ] = await Promise.all([
       Sale.find(saleQuery).lean(),
       Payment.find(paymentQuery)
-        .select("paymentNumber sale customer paymentMethod amount notes receivedBy createdAt")
+        .select("paymentNumber sale customer paymentMethod amount referenceNumber notes receivedBy createdAt")
         .populate("customer", "name phone")
         .sort({ createdAt: -1 })
         .lean(),
@@ -233,6 +233,14 @@ export async function GET(req: NextRequest) {
       saleLookupById.set(s._id.toString(), s);
     }
 
+    const matchesStaffFilter = (saleDoc: any): boolean => {
+      if (staffId === "ALL") return true;
+      if (!saleDoc) return false;
+      if (staffId === "DIRECT") return !saleDoc.salesman && saleDoc.saleSource !== "WEBSITE";
+      if (staffId === "WEBSITE") return saleDoc.saleSource === "WEBSITE";
+      return saleDoc.salesman?.toString() === staffId;
+    };
+
     // Map payments by sale ID so each sale & salesman row knows exact Cash / Card / Online / Exchange Credit
     const paymentsBySaleMap = new Map<
       string,
@@ -252,6 +260,7 @@ export async function GET(req: NextRequest) {
     for (const p of payments as any[]) {
       const sId = p.sale?.toString();
       const linkedSale = sId ? saleLookupById.get(sId) : null;
+      const includeInCards = staffId === "ALL" || matchesStaffFilter(linkedSale);
       const entry = sId
         ? paymentsBySaleMap.get(sId) || { cash: 0, card: 0, online: 0, exchangeCredit: 0 }
         : null;
@@ -259,6 +268,8 @@ export async function GET(req: NextRequest) {
       const custName = (p.customer as any)?.name || linkedSale?.customerName;
       const rowRef = linkedSale?.saleNumber || p.paymentNumber || "PAY";
       const noteText = p.notes || (linkedSale ? `${custName || "Walk-in"} (${linkedSale.salesmanName || "Counter"})` : custName || p.receivedBy || "Collection");
+      const refNum = p.referenceNumber ? String(p.referenceNumber).trim() : "";
+      const refSuffix = refNum && !noteText.toLowerCase().includes(refNum.toLowerCase()) ? ` • Ref: ${refNum}` : "";
       const rowKind: SummaryRow["kind"] = linkedSale
         ? "SALE"
         : String(p.notes || "").toLowerCase().includes("repair")
@@ -277,10 +288,14 @@ export async function GET(req: NextRequest) {
         : rowKind === "RENTAL"
         ? "Rental"
         : "Khata";
+      const baseSummary =
+        custName && !noteText.toLowerCase().includes(custName.toLowerCase())
+          ? `${custName} • ${noteText}`
+          : noteText;
       const baseRow: SummaryRow = {
         ref: rowRef,
         date: p.createdAt ? new Date(p.createdAt).toISOString() : undefined,
-        summary: custName && !noteText.toLowerCase().includes(custName.toLowerCase()) ? `${custName} • ${noteText}` : noteText,
+        summary: `${baseSummary}${refSuffix}`,
         amount: amt,
         kind: rowKind,
         targetId: linkedSale?._id?.toString() || (p.customer as any)?._id?.toString() || sId || p._id?.toString(),
@@ -288,20 +303,28 @@ export async function GET(req: NextRequest) {
       };
 
       if (p.paymentMethod === "CASH") {
-        cashReceived += amt;
-        if (amt > 0) cashReceivedRows.push(baseRow);
+        if (includeInCards) {
+          cashReceived += amt;
+          if (amt > 0) cashReceivedRows.push(baseRow);
+        }
         if (entry) entry.cash += amt;
       } else if (p.paymentMethod === "CARD") {
-        card += amt;
-        if (amt > 0) cardRows.push(baseRow);
+        if (includeInCards) {
+          card += amt;
+          if (amt > 0) cardRows.push(baseRow);
+        }
         if (entry) entry.card += amt;
       } else if (p.paymentMethod === "BANK_TRANSFER" || p.paymentMethod === "ONLINE_GATEWAY") {
-        bankOnline += amt;
-        if (amt > 0) bankOnlineRows.push(baseRow);
+        if (includeInCards) {
+          bankOnline += amt;
+          if (amt > 0) bankOnlineRows.push(baseRow);
+        }
         if (entry) entry.online += amt;
       } else if (p.paymentMethod === "EXCHANGE_CREDIT") {
-        exchangeCredit += amt;
-        if (amt > 0) exchangeCreditRows.push(baseRow);
+        if (includeInCards) {
+          exchangeCredit += amt;
+          if (amt > 0) exchangeCreditRows.push(baseRow);
+        }
         if (entry) entry.exchangeCredit += amt;
       }
       if (sId && entry) {
@@ -321,17 +344,7 @@ export async function GET(req: NextRequest) {
 
     for (const s of sales as any[]) {
       // Filter staff if specified
-      if (staffId !== "ALL") {
-        if (staffId === "DIRECT" && s.salesman) continue;
-        if (staffId === "WEBSITE" && s.saleSource !== "WEBSITE") continue;
-        if (
-          staffId !== "DIRECT" &&
-          staffId !== "WEBSITE" &&
-          s.salesman?.toString() !== staffId
-        ) {
-          continue;
-        }
-      }
+      if (!matchesStaffFilter(s)) continue;
 
       const delivery = Number(s.deliveryCharges || 0);
       deliveryCollected += delivery;
@@ -449,7 +462,9 @@ export async function GET(req: NextRequest) {
         }
       }
     }
-    cashReceived += rentalDepositsToday;
+    if (staffId === "ALL") {
+      cashReceived += rentalDepositsToday;
+    }
 
     // 6. Process Inventory Movements & Purchase Invoices (Direct Stock-In vs Exchange Stock-In)
     let stockInAcquisitionValue = 0;

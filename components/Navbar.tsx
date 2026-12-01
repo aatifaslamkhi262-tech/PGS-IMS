@@ -91,8 +91,11 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const isAdmin = user?.role === "Admin";
   const isWarehouse = user?.role === "Warehouse";
   const isAccountant = user?.role === "Accountant";
+  const isSalesman = user?.role === "Salesman";
   const isHR = user?.role === "HR";
   const isGuard = user?.role === "Guard";
+  const canAccessDailyCashLedger =
+    isAdmin || isWarehouse || isAccountant || isSalesman;
 
   if (pathname === "/guard/kiosk" || isGuard) {
     return (
@@ -176,7 +179,11 @@ export const Navbar: React.FC<NavbarProps> = () => {
     pathname.startsWith("/suppliers") ||
     pathname.startsWith("/approvals");
 
-  const isReportsActive = pathname.startsWith("/reports");
+  const isDailyCashLedgerActive = pathname.startsWith("/daily-cash-ledger");
+  const isReportsActive =
+    pathname.startsWith("/reports") ||
+    pathname.startsWith("/cash-sessions") ||
+    (!isSalesman && isDailyCashLedgerActive);
   const isHRActive = pathname.startsWith("/hr");
 
   return (
@@ -458,6 +465,14 @@ export const Navbar: React.FC<NavbarProps> = () => {
                         </Link>
 
                         <Link
+                          href="/daily-cash-ledger"
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 hover:text-indigo-400 font-semibold transition"
+                        >
+                          <Banknote className="w-4 h-4 text-indigo-400" />
+                          <span>Daily Cash Ledger</span>
+                        </Link>
+
+                        <Link
                           href="/reports/stock-out"
                           className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 hover:text-amber-400 transition"
                         >
@@ -477,6 +492,21 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   </div>
                 )}
 
+                {/* Daily Cash Ledger Direct Link (Salesman only on desktop; Admin/Warehouse/Accountant access via Reports dropdown) */}
+                {isSalesman && (
+                  <Link
+                    href="/daily-cash-ledger"
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                      isDailyCashLedgerActive
+                        ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 font-bold"
+                        : "text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                    }`}
+                  >
+                    <Wallet className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Cash Ledger</span>
+                  </Link>
+                )}
+
                 {/* HR & Staff Dropdown */}
                 {(isAdmin || isHR || isWarehouse) && (
                   <div
@@ -485,7 +515,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
                     onMouseLeave={() => setActiveDropdown(null)}
                   >
                     <button
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                         isHRActive
                           ? "bg-blue-600 text-white border border-blue-600"
                           : "text-slate-300 hover:bg-slate-800 hover:text-slate-100"
@@ -637,6 +667,20 @@ export const Navbar: React.FC<NavbarProps> = () => {
             <Truck className="w-4 h-4 mb-0.5" />
             <span>Transfers</span>
           </Link>
+
+          {canAccessDailyCashLedger && (
+            <Link
+              href="/daily-cash-ledger"
+              className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-semibold transition-colors ${
+                isDailyCashLedgerActive
+                  ? "text-indigo-400"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Wallet className="w-4 h-4 mb-0.5" />
+              <span>Ledger</span>
+            </Link>
+          )}
 
           {(isAdmin || isWarehouse || isAccountant) && (
             <Link

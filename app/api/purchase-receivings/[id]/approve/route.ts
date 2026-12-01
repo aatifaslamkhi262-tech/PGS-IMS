@@ -263,7 +263,13 @@ async function processReceivingApproval(id: string, approvedByUsername: string, 
               referenceTransaction: receiving.receivingNumber,
               salesman: parentInvoice?.handledBySalesman,
               salesmanName: parentInvoice?.handledBySalesmanName,
-              intakePurpose: parentInvoice?.intakePurpose || (parentInvoice?.receivingType === "CUSTOMER_BUYBACK" ? "DIRECT_BUYBACK" : "SUPPLIER_PURCHASE"),
+              intakePurpose:
+                parentInvoice?.intakePurpose ||
+                (parentInvoice?.receivingType === "CUSTOMER_BUYBACK"
+                  ? "DIRECT_BUYBACK"
+                  : parentInvoice?.receivingType === "CUSTOMER_RETURN"
+                  ? "EXCHANGE_INTAKE"
+                  : "SUPPLIER_PURCHASE"),
               beforeQuantity,
               afterQuantity,
               performedBy: receiving.createdBy,
@@ -291,7 +297,13 @@ async function processReceivingApproval(id: string, approvedByUsername: string, 
           referenceTransaction: receiving.receivingNumber,
           salesman: parentInvoice?.handledBySalesman,
           salesmanName: parentInvoice?.handledBySalesmanName,
-          intakePurpose: parentInvoice?.intakePurpose || (parentInvoice?.receivingType === "CUSTOMER_BUYBACK" ? "DIRECT_BUYBACK" : "SUPPLIER_PURCHASE"),
+          intakePurpose:
+            parentInvoice?.intakePurpose ||
+            (parentInvoice?.receivingType === "CUSTOMER_BUYBACK"
+              ? "DIRECT_BUYBACK"
+              : parentInvoice?.receivingType === "CUSTOMER_RETURN"
+              ? "EXCHANGE_INTAKE"
+              : "SUPPLIER_PURCHASE"),
           beforeQuantity,
           afterQuantity,
           performedBy: receiving.createdBy,
