@@ -23,11 +23,59 @@ import {
 
 export type CycleMode = "MONTHLY" | "10TH" | "12TH" | "CUSTOM";
 
-export default function HRPayrollPage() {
-  const now = new Date();
-  const currentMonthStr = `${now.getFullYear()}-${String(
-    now.getMonth() + 1
+const MONTH_LONG_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const MONTH_SHORT_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function formatOrdinalDay(day: number): string {
+  if (day >= 11 && day <= 13) return `${day}th`;
+  const last = day % 10;
+  if (last === 1) return `${day}st`;
+  if (last === 2) return `${day}nd`;
+  if (last === 3) return `${day}rd`;
+  return `${day}th`;
+}
+
+function getCurrentPKTMonthStr(): string {
+  const pkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return `${pkt.getUTCFullYear()}-${String(pkt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function getCurrentPKTDateStr(): string {
+  const pkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return `${pkt.getUTCFullYear()}-${String(pkt.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    pkt.getUTCDate()
   ).padStart(2, "0")}`;
+}
+
+export default function HRPayrollPage() {
+  const currentMonthStr = getCurrentPKTMonthStr();
 
   const [cycleMode, setCycleMode] = useState<CycleMode>("MONTHLY");
   const [month, setMonth] = useState(currentMonthStr);
@@ -66,9 +114,7 @@ export default function HRPayrollPage() {
   const [advEmpId, setAdvEmpId] = useState("");
   const [advAmount, setAdvAmount] = useState("");
   const [advMonthly, setAdvMonthly] = useState("");
-  const [advDate, setAdvDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [advDate, setAdvDate] = useState(getCurrentPKTDateStr());
   const [advReason, setAdvReason] = useState("");
   const [advNotes, setAdvNotes] = useState("");
   const [advPaymentSource, setAdvPaymentSource] = useState<"NONE" | "SHOP_CASH" | "SHOP_ONLINE">("NONE");
@@ -78,13 +124,13 @@ export default function HRPayrollPage() {
   const [showOvertimeModal, setShowOvertimeModal] = useState(false);
   const [overtimeList, setOvertimeList] = useState<any[]>([]);
   const [otEmpId, setOtEmpId] = useState("");
-  const [otDate, setOtDate] = useState(new Date().toISOString().split("T")[0]);
+  const [otDate, setOtDate] = useState(getCurrentPKTDateStr());
   const [otHours, setOtHours] = useState("2");
   const [otMultiplier, setOtMultiplier] = useState("1.0");
   const [otReason, setOtReason] = useState("");
   const [otSubmitting, setOtSubmitting] = useState(false);
 
-  // Compute active date range and periodKey
+  // Compute active date range and periodKey (100% timezone-independent across all PCs/browsers)
   const activePeriod = useMemo(() => {
     const [y, m] = month.split("-").map(Number);
 
@@ -92,53 +138,42 @@ export default function HRPayrollPage() {
       const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
       const startDate = `${month}-01`;
       const endDate = `${month}-${String(lastDay).padStart(2, "0")}`;
-      const periodLabel = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(
-        "en-US",
-        { month: "long", year: "numeric" }
-      );
+      const monthName = MONTH_LONG_NAMES[m - 1] || month;
       return {
         periodKey: month,
         startDate,
         endDate,
-        periodLabel: `${periodLabel} (1st → ${lastDay}th)`,
+        periodLabel: `${monthName} ${y} (1st → ${formatOrdinalDay(lastDay)})`,
       };
     } else if (cycleMode === "10TH") {
       const prevDate = new Date(Date.UTC(y, m - 2, 11));
       const prevY = prevDate.getUTCFullYear();
-      const prevM = String(prevDate.getUTCMonth() + 1).padStart(2, "0");
+      const prevMIdx = prevDate.getUTCMonth();
+      const prevM = String(prevMIdx + 1).padStart(2, "0");
       const startDate = `${prevY}-${prevM}-11`;
       const endDate = `${y}-${String(m).padStart(2, "0")}-10`;
-      const prevMonthName = prevDate.toLocaleDateString("en-US", {
-        month: "short",
-      });
-      const currMonthName = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(
-        "en-US",
-        { month: "short", year: "numeric" }
-      );
+      const prevMonthName = MONTH_SHORT_NAMES[prevMIdx] || prevM;
+      const currMonthName = MONTH_SHORT_NAMES[m - 1] || String(m);
       return {
         periodKey: `${startDate}_to_${endDate}`,
         startDate,
         endDate,
-        periodLabel: `11 ${prevMonthName} → 10 ${currMonthName} (10th Payout)`,
+        periodLabel: `11 ${prevMonthName} → 10 ${currMonthName} ${y} (10th Payout)`,
       };
     } else if (cycleMode === "12TH") {
       const prevDate = new Date(Date.UTC(y, m - 2, 13));
       const prevY = prevDate.getUTCFullYear();
-      const prevM = String(prevDate.getUTCMonth() + 1).padStart(2, "0");
+      const prevMIdx = prevDate.getUTCMonth();
+      const prevM = String(prevMIdx + 1).padStart(2, "0");
       const startDate = `${prevY}-${prevM}-13`;
       const endDate = `${y}-${String(m).padStart(2, "0")}-12`;
-      const prevMonthName = prevDate.toLocaleDateString("en-US", {
-        month: "short",
-      });
-      const currMonthName = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(
-        "en-US",
-        { month: "short", year: "numeric" }
-      );
+      const prevMonthName = MONTH_SHORT_NAMES[prevMIdx] || prevM;
+      const currMonthName = MONTH_SHORT_NAMES[m - 1] || String(m);
       return {
         periodKey: `${startDate}_to_${endDate}`,
         startDate,
         endDate,
-        periodLabel: `13 ${prevMonthName} → 12 ${currMonthName} (12th Payout)`,
+        periodLabel: `13 ${prevMonthName} → 12 ${currMonthName} ${y} (12th Payout)`,
       };
     } else {
       const startDate = customStartDate || `${month}-01`;
@@ -151,6 +186,10 @@ export default function HRPayrollPage() {
       };
     }
   }, [cycleMode, month, customStartDate, customEndDate]);
+
+  const isInvalidDateRange =
+    Boolean(activePeriod.startDate && activePeriod.endDate) &&
+    activePeriod.startDate > activePeriod.endDate;
 
   const fetchPayroll = async () => {
     try {
@@ -215,6 +254,10 @@ export default function HRPayrollPage() {
   }, [activePeriod.periodKey]);
 
   const handleCalculateDraft = async (customAdjustments?: any[]) => {
+    if (isInvalidDateRange) {
+      setError("From Date cannot be later than To Date. Please choose a valid date range.");
+      return;
+    }
     try {
       setCalculating(true);
       setError("");
@@ -432,7 +475,7 @@ export default function HRPayrollPage() {
             <>
               <button
                 onClick={() => handleCalculateDraft()}
-                disabled={calculating}
+                disabled={calculating || isInvalidDateRange}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold disabled:opacity-50 transition shadow-sm"
               >
                 <RefreshCw
@@ -1413,6 +1456,7 @@ export default function HRPayrollPage() {
                       year: "numeric",
                       month: "2-digit",
                       day: "2-digit",
+                      timeZone: "Asia/Karachi",
                     })}
                   </span>
                 </div>
@@ -1436,9 +1480,19 @@ export default function HRPayrollPage() {
                   </span>
                 </div>
                 <div className="flex justify-between font-bold">
-                  <span>Late Arrivals (3 = 1 Cut):</span>
+                  <span>
+                    {selectedSlip.employee?.latePenaltyEnabled === true ||
+                    (selectedSlip.lateDeduction || 0) > 0
+                      ? "Late Arrivals (3 = 1 Cut):"
+                      : "Late Arrival Rule:"}
+                  </span>
                   <span className="font-black">
-                    {selectedSlip.lateArrivalsCount || 0} Lates ({selectedSlip.latePenaltyDays || 0}d Cut)
+                    {selectedSlip.employee?.latePenaltyEnabled === true ||
+                    (selectedSlip.lateDeduction || 0) > 0
+                      ? `${selectedSlip.lateArrivalsCount || 0} Lates (${
+                          selectedSlip.latePenaltyDays || 0
+                        }d Cut)`
+                      : "OFF (Hours Only)"}
                   </span>
                 </div>
                 {(selectedSlip.paidOffsCount || 0) > 0 && (

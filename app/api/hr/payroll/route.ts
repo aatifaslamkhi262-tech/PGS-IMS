@@ -124,6 +124,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (startDate && endDate && String(startDate) > String(endDate)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Invalid date range: Start Date (${startDate}) cannot be after End Date (${endDate}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // Build canonical timezone-safe periodLabel for YYYY-MM periods so client PC timezone can never shift month names
+    let safePeriodLabel = periodLabel;
+    if (/^\d{4}-\d{2}$/.test(periodKey)) {
+      const [yNum, mNum] = periodKey.split("-").map(Number);
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+      ];
+      const lastDay = new Date(Date.UTC(yNum, mNum, 0)).getUTCDate();
+      const ord =
+        lastDay >= 11 && lastDay <= 13
+          ? `${lastDay}th`
+          : lastDay % 10 === 1
+          ? `${lastDay}st`
+          : lastDay % 10 === 2
+          ? `${lastDay}nd`
+          : lastDay % 10 === 3
+          ? `${lastDay}rd`
+          : `${lastDay}th`;
+      safePeriodLabel = `${monthNames[mNum - 1] || periodKey} ${yNum} (1st → ${ord})`;
+    }
+
     // Check if period is already locked
     const lockedCount = await MonthlyPayroll.countDocuments({
       month: periodKey,
@@ -181,7 +213,7 @@ export async function POST(req: NextRequest) {
       const figures = await computeEmployeeMonthlyPayroll(emp._id, periodKey, {
         startDate,
         endDate,
-        periodLabel,
+        periodLabel: safePeriodLabel,
         manualBonus: resolvedBonus,
         manualCardFee: resolvedCardFee,
         userId: auth.user?.userId,
