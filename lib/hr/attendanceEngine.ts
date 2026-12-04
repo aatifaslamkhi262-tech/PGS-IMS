@@ -229,7 +229,10 @@ export function recomputeAttendanceRecord(
   att: IAttendance,
   dayInfo: { isWeeklyOff: boolean; isHoliday: boolean }
 ) {
-  const targetMinutes = Math.round((employee.requiredDailyHours || 8) * 60);
+  const isOffOrHoliday = dayInfo.isWeeklyOff || dayInfo.isHoliday;
+  const targetMinutes = isOffOrHoliday
+    ? 0
+    : Math.round((employee.requiredDailyHours || 8) * 60);
   att.targetMinutes = targetMinutes;
 
   // Calculate total breaks
@@ -322,7 +325,12 @@ export function recomputeAttendanceRecord(
     const netWorked = Math.max(0, grossMinutes - totalBreakMins);
     att.workedMinutes = netWorked;
 
-    if (netWorked < targetMinutes) {
+    if (isOffOrHoliday) {
+      // Any hours worked on a scheduled Weekly Off or Holiday are 100% extra (target is 0h)
+      att.shortMinutes = 0;
+      att.extraMinutes = netWorked;
+      flagSet.delete("SHORT_HOURS");
+    } else if (netWorked < targetMinutes) {
       att.shortMinutes = targetMinutes - netWorked;
       att.extraMinutes = 0;
       // Allow 10 minute tolerance before flagging short hours
