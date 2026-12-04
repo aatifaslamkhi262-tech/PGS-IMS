@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { Printer, X, UserCheck, ShieldCheck } from "lucide-react";
+import { getReceiptContactInfo } from "@/lib/receiptConfig";
 
 export interface StaffHandoverData {
   salesmanName: string;
@@ -37,6 +38,7 @@ export const ThermalStaffHandoverModal: React.FC<ThermalStaffHandoverModalProps>
   onClose,
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
+  const storeInfo = getReceiptContactInfo(handoverData.locationName);
 
   const handlePrint = () => {
     window.print();
@@ -127,9 +129,11 @@ export const ThermalStaffHandoverModal: React.FC<ThermalStaffHandoverModalProps>
                 className="h-18 w-auto max-w-[170px] object-contain mx-auto"
               />
             </div>
-            <h1 className="text-sm font-black tracking-widest uppercase">PGS GAMESHOP</h1>
+            <h1 className="text-sm font-black tracking-widest uppercase">{storeInfo.brandName}</h1>
             <p className="text-[10px] font-bold uppercase">STAFF DAILY HANDOVER SLIP</p>
-            <p className="text-[9px]">Location: {handoverData.locationName}</p>
+            <p className="text-[9px] font-bold leading-snug">{storeInfo.address}</p>
+            <p className="text-[9px] font-bold">Tel: {storeInfo.phone} | {storeInfo.website}</p>
+            <p className="text-[9px]">Branch: {handoverData.locationName}</p>
             <p className="text-[9px]">Report Date: {handoverData.dateStr}</p>
           </div>
 

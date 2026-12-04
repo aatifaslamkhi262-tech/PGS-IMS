@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from "react";
 import { Printer, X } from "lucide-react";
 import JsBarcode from "jsbarcode";
+import { getReceiptContactInfo } from "@/lib/receiptConfig";
 
 export interface PurchaseReturnReceiptData {
   returnTxNumber: string;
@@ -37,6 +38,7 @@ export const PurchaseReturnReceiptModal: React.FC<PurchaseReturnReceiptModalProp
   onClose,
 }) => {
   const barcodeRef = useRef<SVGSVGElement>(null);
+  const storeInfo = getReceiptContactInfo(receiptData.locationName);
 
   useEffect(() => {
     if (barcodeRef.current && receiptData.returnTxNumber) {
@@ -141,11 +143,14 @@ export const PurchaseReturnReceiptModal: React.FC<PurchaseReturnReceiptModalProp
                   className="h-18 w-auto max-w-[170px] object-contain mx-auto"
                 />
               </div>
-              <h2 className="text-sm font-extrabold uppercase tracking-wide">PGS GAMING STORE</h2>
-              <p className="text-[10px] font-bold text-gray-700 uppercase mt-0.5">
+              <h2 className="text-sm font-extrabold uppercase tracking-wide text-black">{storeInfo.brandName}</h2>
+              <p className="text-[10px] font-bold text-black uppercase mt-0.5">
                 SUPPLIER DEBIT / RETURN SLIP
               </p>
-              <p className="text-[9px] text-gray-600 font-semibold">{receiptData.locationName}</p>
+              <p className="text-[9px] font-bold text-black leading-snug mt-0.5">{storeInfo.address}</p>
+              <p className="text-[10px] font-black text-black">Tel / WhatsApp: {storeInfo.phone}</p>
+              <p className="text-[10px] font-black text-black">Web: {storeInfo.website}</p>
+              <p className="text-[9px] text-black font-bold">Branch: {receiptData.locationName}</p>
             </div>
 
             {/* Receipt Metadata */}
@@ -225,7 +230,10 @@ export const PurchaseReturnReceiptModal: React.FC<PurchaseReturnReceiptModalProp
                 <span>Staff Sign: ___________</span>
                 <span>Supplier Sign: ___________</span>
               </div>
-              <p className="text-[8px] font-bold text-gray-500 pt-1">Inventory Stock Minus & Serials Removed</p>
+              <p className="text-[8px] font-bold text-black pt-1">Inventory Stock Minus &amp; Serials Removed</p>
+              <p className="text-[9px] font-black text-black">
+                {storeInfo.website} | {storeInfo.phone}
+              </p>
             </div>
           </div>
         </div>

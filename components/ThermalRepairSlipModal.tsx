@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from "react";
 import { Printer, X, Wrench } from "lucide-react";
 import JsBarcode from "jsbarcode";
+import { getReceiptContactInfo } from "@/lib/receiptConfig";
 
 export interface RepairSlipData {
   repairNumber: string;
@@ -52,6 +53,7 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const barcodeRef = useRef<SVGSVGElement>(null);
+  const storeInfo = getReceiptContactInfo(repairData.locationName);
 
   useEffect(() => {
     if (barcodeRef.current && repairData.repairNumber) {
@@ -131,9 +133,12 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
                   className="h-20 w-auto max-w-[190px] object-contain mx-auto"
                 />
               </div>
-              <h2 className="font-black text-lg tracking-wider uppercase text-black">PGS GAME SHOP</h2>
-              <p className="text-xs font-bold text-black uppercase">Official Gaming & Console Repair Center</p>
-              <p className="text-xs font-bold text-black">Location: {repairData.locationName}</p>
+              <h2 className="font-black text-lg tracking-wider uppercase text-black">{storeInfo.brandName}</h2>
+              <p className="text-[11px] font-bold text-black uppercase">Official Gaming &amp; Console Repair Center</p>
+              <p className="text-[10px] font-bold text-black leading-snug">{storeInfo.address}</p>
+              <p className="text-[11px] font-black text-black">Tel / WhatsApp: {storeInfo.phone}</p>
+              <p className="text-[11px] font-black text-black">Web: {storeInfo.website}</p>
+              <p className="text-[11px] font-bold text-black">Branch: {repairData.locationName}</p>
               <div className="inline-block mt-1 px-3 py-1 bg-black text-white font-black text-xs tracking-widest rounded uppercase">
                 REPAIR JOB TICKET
               </div>
@@ -267,7 +272,10 @@ export const ThermalRepairSlipModal: React.FC<ThermalRepairSlipModalProps> = ({
               <p className="font-black text-xs uppercase tracking-wide">*** PLEASE PRESENT THIS SLIP TO CLAIM YOUR DEVICE ***</p>
               <p className="text-[11px] font-bold">7-Days testing warranty on replaced components only.</p>
               <p className="text-[11px] font-bold">Devices not collected within 30 days are subject to shop storage policy.</p>
-              <p className="pt-1 font-black text-xs uppercase tracking-wider">Thank you for trusting PGS Game Shop!</p>
+              <p className="pt-1 font-black text-xs uppercase tracking-wider">Thank you for trusting {storeInfo.brandName}!</p>
+              <p className="text-[10px] font-black text-black">
+                {storeInfo.website} | {storeInfo.phone}
+              </p>
             </div>
           </div>
         </div>

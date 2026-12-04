@@ -3,9 +3,11 @@
 import React, { useRef, useEffect } from "react";
 import { Printer, X } from "lucide-react";
 import JsBarcode from "jsbarcode";
+import { getReceiptContactInfo } from "@/lib/receiptConfig";
 
 export interface PurchaseReceiptData {
   invoiceNumber: string;
+  locationName?: string;
   receivingType?: "SUPPLIER_PURCHASE" | "CUSTOMER_BUYBACK" | "CUSTOMER_RETURN";
   date: string | Date;
   status: string;
@@ -43,6 +45,7 @@ export const PurchaseReceiptModal: React.FC<PurchaseReceiptModalProps> = ({
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const barcodeRef = useRef<SVGSVGElement>(null);
+  const storeInfo = getReceiptContactInfo(receiptData.locationName);
 
   useEffect(() => {
     if (barcodeRef.current && receiptData.invoiceNumber) {
@@ -155,9 +158,14 @@ export const PurchaseReceiptModal: React.FC<PurchaseReceiptModalProps> = ({
                 className="h-20 w-auto max-w-[190px] object-contain mx-auto"
               />
             </div>
-            <h2 className="text-lg font-black uppercase tracking-wider text-black">PGS GAME SHOP</h2>
+            <h2 className="text-lg font-black uppercase tracking-wider text-black">{storeInfo.brandName}</h2>
             <p className="text-xs font-bold text-black">{voucherTitle}</p>
-            <p className="text-[10px] font-semibold text-black">Inventory Receiving & Accounts Ledger</p>
+            <p className="text-[10px] font-bold text-black leading-snug">{storeInfo.address}</p>
+            <p className="text-[11px] font-black text-black">Tel / WhatsApp: {storeInfo.phone}</p>
+            <p className="text-[11px] font-black text-black">Web: {storeInfo.website}</p>
+            {receiptData.locationName && (
+              <p className="text-[11px] font-bold text-black">Branch: {receiptData.locationName}</p>
+            )}
           </div>
 
           {/* Invoice Meta */}
@@ -278,7 +286,10 @@ export const PurchaseReceiptModal: React.FC<PurchaseReceiptModalProps> = ({
           {/* Footer */}
           <div className="text-center pt-3 border-t-2 border-dashed border-black space-y-1 text-xs font-bold text-black">
             <p className="font-black text-black uppercase">Official Stock Purchase Voucher</p>
-            <p className="font-bold text-black">PGS Game Shop Inventory & Financial Audit System</p>
+            <p className="text-[10px] font-bold text-black">{storeInfo.brandName} Inventory &amp; Financial Audit System</p>
+            <p className="text-[10px] font-black text-black pt-0.5">
+              {storeInfo.website} | {storeInfo.phone}
+            </p>
           </div>
         </div>
 

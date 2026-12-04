@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from "react";
 import { Printer, X } from "lucide-react";
 import JsBarcode from "jsbarcode";
+import { getReceiptContactInfo } from "@/lib/receiptConfig";
 
 interface ThermalReceiptProps {
   receiptData: {
@@ -44,6 +45,7 @@ interface ThermalReceiptProps {
 export const ThermalReceiptModal: React.FC<ThermalReceiptProps> = ({ receiptData, onClose }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const barcodeRef = useRef<SVGSVGElement>(null);
+  const storeInfo = getReceiptContactInfo(receiptData.locationName);
 
   useEffect(() => {
     if (barcodeRef.current && receiptData.invoiceNumber) {
@@ -147,9 +149,12 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptProps> = ({ receiptData
                 className="h-20 w-auto max-w-[190px] object-contain mx-auto"
               />
             </div>
-            <h2 className="text-lg font-black uppercase tracking-wider text-black">PGS GAME SHOP</h2>
-            <p className="text-xs font-bold text-black">Multi-Branch Retail & Wholesale Gaming Hub</p>
-            <p className="text-xs font-bold text-black">Location: {receiptData.locationName}</p>
+            <h2 className="text-lg font-black uppercase tracking-wider text-black">{storeInfo.brandName}</h2>
+            <p className="text-[11px] font-bold text-black">Multi-Branch Retail &amp; Wholesale Gaming Hub</p>
+            <p className="text-[10px] font-bold text-black leading-snug">{storeInfo.address}</p>
+            <p className="text-[11px] font-black text-black">Tel / WhatsApp: {storeInfo.phone}</p>
+            <p className="text-[11px] font-black text-black">Web: {storeInfo.website}</p>
+            <p className="text-[11px] font-bold text-black">Branch: {receiptData.locationName}</p>
             {(receiptData.status === "ADVANCE_BOOKED" || (receiptData.balanceDue !== undefined && receiptData.balanceDue > 0)) ? (
               <div className="text-center bg-black text-white font-black text-xs py-1 my-1 uppercase rounded tracking-wider">
                 *** ADVANCE BOOKING RECEIPT ***
@@ -308,8 +313,11 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptProps> = ({ receiptData
 
           {/* Footer */}
           <div className="text-center pt-3 border-t-2 border-dashed border-black space-y-1 text-xs font-bold text-black">
-            <p className="font-black text-black uppercase">Thank you for shopping at PGS Game Shop!</p>
-            <p className="font-bold text-black">Please keep this invoice receipt for warranty claims & returns.</p>
+            <p className="font-black text-black uppercase">Thank you for shopping at {storeInfo.brandName}!</p>
+            <p className="text-[11px] font-bold text-black">Please keep this invoice receipt for warranty claims &amp; returns.</p>
+            <p className="text-[10px] font-black text-black pt-1">
+              {storeInfo.website} | {storeInfo.phone}
+            </p>
           </div>
         </div>
 
