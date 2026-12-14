@@ -1140,6 +1140,10 @@ function SalesWorkspaceContent() {
       alert("Cart is empty.");
       return;
     }
+    if (!customerName.trim() || !customerPhone.trim()) {
+      alert("Please enter both Customer Name and Phone Number to complete the POS sale.");
+      return;
+    }
     const itemLocIds = Array.from(
       new Set(cartItems.map((it) => it.fulfillmentLocationId).filter(Boolean))
     );
@@ -1703,6 +1707,10 @@ function SalesWorkspaceContent() {
   const handleCompleteRentalBooking = async () => {
     if (cartItems.length === 0) {
       alert("Cart is empty.");
+      return;
+    }
+    if (!customerName.trim() || !customerPhone.trim()) {
+      alert("Please enter both Customer Name and Phone Number to complete the rental booking.");
       return;
     }
     const rentalLocId =
@@ -2272,7 +2280,7 @@ function SalesWorkspaceContent() {
 
           <div>
             <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-              Customer Name
+              Customer Name *
             </label>
             <input
               type="text"
@@ -2285,7 +2293,7 @@ function SalesWorkspaceContent() {
 
           <div>
             <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-              Customer Phone
+              Customer Phone *
             </label>
             <input
               type="text"
