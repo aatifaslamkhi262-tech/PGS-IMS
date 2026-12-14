@@ -13,7 +13,6 @@ export default function AddDailyCashLedgerPage() {
   const [error, setError] = useState("");
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [salesmanDateBounds, setSalesmanDateBounds] = useState({
-    minDate: "",
     maxDate: "",
   });
   const [employees, setEmployees] = useState<LedgerEmployeeOption[]>([]);

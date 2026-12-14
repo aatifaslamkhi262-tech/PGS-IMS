@@ -20,7 +20,6 @@ export default function EditDailyCashLedgerPage() {
   const [entry, setEntry] = useState<DailyCashLedgerInitialData | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [salesmanDateBounds, setSalesmanDateBounds] = useState({
-    minDate: "",
     maxDate: "",
   });
   const [employees, setEmployees] = useState<LedgerEmployeeOption[]>([]);

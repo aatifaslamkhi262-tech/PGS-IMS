@@ -78,7 +78,6 @@ interface DailyCashLedgerFormProps {
     branchName?: string;
   };
   salesmanDateBounds: {
-    minDate: string;
     maxDate: string;
   };
   employees?: LedgerEmployeeOption[];
@@ -496,15 +495,13 @@ export const DailyCashLedgerForm: React.FC<DailyCashLedgerFormProps> = ({
                 type="date"
                 required
                 value={entryDate}
-                min={!isPrivileged ? salesmanDateBounds.minDate : undefined}
                 max={!isPrivileged ? salesmanDateBounds.maxDate : undefined}
                 onChange={(e) => setEntryDate(e.target.value)}
                 className="w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-base sm:text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
               />
               {!isPrivileged && (
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Allowed: Today ({salesmanDateBounds.maxDate}) or Yesterday (
-                  {salesmanDateBounds.minDate})
+                  Allowed: Today ({salesmanDateBounds.maxDate}) or any earlier date.
                 </p>
               )}
             </div>

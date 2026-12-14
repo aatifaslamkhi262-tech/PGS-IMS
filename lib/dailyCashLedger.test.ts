@@ -51,13 +51,14 @@ describe("Daily Cash Ledger — Formulas, Profit & Role Permissions", () => {
     expect(res.receivedBalanceDiff).toBe(2500); // 52500 - 50000
   });
 
-  it("enforces Salesman Today/Yesterday PKT date guard while allowing privileged roles any valid date", () => {
+  it("allows Salesmen any past PKT date through today, blocks future dates, and allows privileged roles any valid date", () => {
     // Fixed timestamp: 2026-12-01 12:00:00 UTC => 2026-12-01 17:00:00 PKT
     const now = new Date("2026-12-01T12:00:00.000Z");
 
     expect(isDateAllowedForRole("Salesman", "2026-12-01", now).allowed).toBe(true);
     expect(isDateAllowedForRole("Salesman", "2026-11-30", now).allowed).toBe(true);
-    expect(isDateAllowedForRole("Salesman", "2026-11-29", now).allowed).toBe(false);
+    expect(isDateAllowedForRole("Salesman", "2026-11-29", now).allowed).toBe(true);
+    expect(isDateAllowedForRole("Salesman", "2020-01-01", now).allowed).toBe(true);
     expect(isDateAllowedForRole("Salesman", "2026-12-02", now).allowed).toBe(false);
 
     expect(isDateAllowedForRole("Admin", "2026-10-15", now).allowed).toBe(true);

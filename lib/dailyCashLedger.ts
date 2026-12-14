@@ -128,12 +128,9 @@ export function getPKTDateString(date: Date = new Date()): string {
 }
 
 export function getSalesmanAllowedDateBounds(now: Date = new Date()): {
-  minDate: string;
   maxDate: string;
 } {
-  const today = getPKTDateString(now);
-  const yesterday = getPKTDateString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
-  return { minDate: yesterday, maxDate: today };
+  return { maxDate: getPKTDateString(now) };
 }
 
 export function isValidYYYYMMDD(dateStr: string): boolean {
@@ -158,14 +155,14 @@ export function isAllowedLedgerRole(role?: string | null): boolean {
 }
 
 /**
- * Salesman is restricted to Today or Yesterday (PKT).
+ * Salesman can use any valid date up to today (PKT), but not a future date.
  * Admin / Accountant / Warehouse can choose any valid calendar date.
  */
 export function isDateAllowedForRole(
   role: string,
   entryDate: string,
   now: Date = new Date()
-): { allowed: boolean; error?: string; minDate?: string; maxDate?: string } {
+): { allowed: boolean; error?: string; maxDate?: string } {
   if (!isValidYYYYMMDD(entryDate)) {
     return { allowed: false, error: "Invalid entry date. Use YYYY-MM-DD format." };
   }
@@ -174,17 +171,16 @@ export function isDateAllowedForRole(
     return { allowed: true };
   }
 
-  const { minDate, maxDate } = getSalesmanAllowedDateBounds(now);
-  if (entryDate < minDate || entryDate > maxDate) {
+  const { maxDate } = getSalesmanAllowedDateBounds(now);
+  if (entryDate > maxDate) {
     return {
       allowed: false,
-      minDate,
       maxDate,
-      error: `Salesman can only submit or edit entries for Today (${maxDate}) or Yesterday (${minDate}).`,
+      error: `Salesman can only submit or edit entries for Today (${maxDate}) or an earlier date.`,
     };
   }
 
-  return { allowed: true, minDate, maxDate };
+  return { allowed: true, maxDate };
 }
 
 export function canRoleViewEntry(
