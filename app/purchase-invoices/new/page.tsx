@@ -16,6 +16,11 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { ToastContainer, ToastMessage } from "@/components/Toast";
+import { PurchaseMarginBadge } from "@/components/PurchaseMarginBadge";
+import {
+  calculateInvoiceMinMargin,
+  calculateLineMinMargin,
+} from "@/lib/purchaseMargin";
 
 interface SupplierOption {
   _id: string;
@@ -346,6 +351,8 @@ export default function NewPurchaseInvoicePage() {
   const calculateSubtotal = () => {
     return lines.reduce((sum, l) => sum + l.amount, 0);
   };
+
+  const invoiceMargin = calculateInvoiceMinMargin(lines);
 
   const handleSave = async (submitForApproval = false) => {
     if (receivingType === "SUPPLIER_PURCHASE" && !selectedSupplier) {
@@ -921,11 +928,13 @@ export default function NewPurchaseInvoicePage() {
                 </div>
               ) : (
                 <div className="space-y-3.5 divide-y divide-slate-850">
-                  {lines.map((line, idx) => (
-                    <div
-                      key={line.product}
-                      className={`pt-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
-                    >
+                  {lines.map((line, idx) => {
+                    const lineMargin = calculateLineMinMargin(line);
+                    return (
+                      <div
+                        key={line.product}
+                        className={`pt-3.5 first:pt-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}
+                      >
                       <div className="space-y-1 md:max-w-md w-full">
                         <div className="flex items-start gap-2 flex-wrap">
                           <span className="text-xs font-bold text-slate-200 leading-snug">{line.name}</span>
@@ -945,7 +954,7 @@ export default function NewPurchaseInvoicePage() {
                       </div>
 
                       {/* Inputs Row */}
-                      <div className="flex items-center justify-between sm:justify-end gap-4.5 w-full sm:w-auto shrink-0">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3.5 w-full lg:w-auto shrink-0">
                         {/* Qty */}
                         <div className="w-18">
                           <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -1010,6 +1019,18 @@ export default function NewPurchaseInvoicePage() {
                           />
                         </div>
 
+                        {/* Min Margin % */}
+                        <div className="w-20 text-right">
+                          <span className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Margin %
+                          </span>
+                          <PurchaseMarginBadge
+                            summary={lineMargin}
+                            label="Est. Min Profit"
+                            className="text-xs mt-1.5"
+                          />
+                        </div>
+
                         {/* Line Total */}
                         <div className="w-28 text-right">
                           <span className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -1030,7 +1051,8 @@ export default function NewPurchaseInvoicePage() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1141,6 +1163,14 @@ export default function NewPurchaseInvoicePage() {
                   <span className="font-extrabold text-indigo-400">
                     Rs. {calculateSubtotal().toLocaleString("en-PK")}
                   </span>
+                </div>
+                <div className="flex justify-between text-xs pt-1">
+                  <span className="text-slate-400 font-semibold">Invoice Margin (Min):</span>
+                  <PurchaseMarginBadge
+                    summary={invoiceMargin}
+                    label="Total Min Profit"
+                    className="font-extrabold"
+                  />
                 </div>
               </div>
 

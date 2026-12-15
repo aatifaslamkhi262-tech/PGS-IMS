@@ -138,6 +138,7 @@ describe("User Login Block vs Full Deactivate", () => {
       role: "Salesman",
       active: true,
       loginDisabled: false,
+      passwordHash: hashPassword("staff-secret"),
       deactivationReason: "",
       deactivatedAt: null,
       deactivatedBy: "",
@@ -179,11 +180,39 @@ describe("User Login Block vs Full Deactivate", () => {
     );
     expect(missingReasonRes.status).toBe(400);
 
+    const missingPasswordRes = await userPATCH(
+      new NextRequest(`http://localhost/api/users/${staffId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "BLOCK_LOGIN", reason: "Policy violation" }),
+      }),
+      { params: Promise.resolve({ id: staffId }) }
+    );
+    expect(missingPasswordRes.status).toBe(400);
+    expect(targetDoc.save).not.toHaveBeenCalled();
+
+    const wrongPasswordRes = await userPATCH(
+      new NextRequest(`http://localhost/api/users/${staffId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "BLOCK_LOGIN",
+          reason: "Policy violation",
+          password: "wrong-password",
+        }),
+      }),
+      { params: Promise.resolve({ id: staffId }) }
+    );
+    expect(wrongPasswordRes.status).toBe(401);
+    expect(targetDoc.save).not.toHaveBeenCalled();
+
     // Block login only
     const blockRes = await userPATCH(
       new NextRequest(`http://localhost/api/users/${staffId}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "BLOCK_LOGIN", reason: "On field duty - cashier handles billing" }),
+        body: JSON.stringify({
+          action: "BLOCK_LOGIN",
+          reason: "On field duty - cashier handles billing",
+          password: "staff-secret",
+        }),
       }),
       { params: Promise.resolve({ id: staffId }) }
     );
@@ -197,7 +226,11 @@ describe("User Login Block vs Full Deactivate", () => {
     const fullRes = await userPATCH(
       new NextRequest(`http://localhost/api/users/${staffId}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "FULL_DEACTIVATE", reason: "Resigned from company" }),
+        body: JSON.stringify({
+          action: "FULL_DEACTIVATE",
+          reason: "Resigned from company",
+          password: "staff-secret",
+        }),
       }),
       { params: Promise.resolve({ id: staffId }) }
     );

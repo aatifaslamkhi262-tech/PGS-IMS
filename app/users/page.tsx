@@ -45,6 +45,7 @@ export default function UsersManagementPage() {
   const [deactivateTarget, setDeactivateTarget] = useState<UserItem | null>(null);
   const [deactivateMode, setDeactivateMode] = useState<"BLOCK_LOGIN" | "FULL_DEACTIVATE">("BLOCK_LOGIN");
   const [deactivateReason, setDeactivateReason] = useState("");
+  const [deactivatePassword, setDeactivatePassword] = useState("");
   const [deactivateError, setDeactivateError] = useState("");
   const [deactivateSubmitting, setDeactivateSubmitting] = useState(false);
 
@@ -133,6 +134,7 @@ export default function UsersManagementPage() {
     setDeactivateTarget(user);
     setDeactivateMode(defaultMode);
     setDeactivateReason("");
+    setDeactivatePassword("");
     setDeactivateError("");
   };
 
@@ -145,6 +147,10 @@ export default function UsersManagementPage() {
       setDeactivateError("Please enter a reason.");
       return;
     }
+    if (!deactivatePassword) {
+      setDeactivateError("Please enter the staff member's username.");
+      return;
+    }
 
     try {
       setDeactivateSubmitting(true);
@@ -155,12 +161,14 @@ export default function UsersManagementPage() {
         body: JSON.stringify({
           action: deactivateMode,
           reason: cleanReason,
+          password: deactivatePassword,
         }),
       });
       const data = await res.json();
       if (data.success) {
         setDeactivateTarget(null);
         setDeactivateReason("");
+        setDeactivatePassword("");
         fetchUsers();
       } else {
         setDeactivateError(data.error || "Failed to update user status.");
@@ -544,6 +552,24 @@ export default function UsersManagementPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Staff username *
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder={`Enter ${deactivateTarget.username}'s username`}
+                    value={deactivatePassword}
+                    onChange={(e) => {
+                      setDeactivatePassword(e.target.value);
+                      if (deactivateError) setDeactivateError("");
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-blue-500 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Reason *
                   </label>
                   <textarea
@@ -562,7 +588,10 @@ export default function UsersManagementPage() {
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setDeactivateTarget(null)}
+                    onClick={() => {
+                      setDeactivateTarget(null);
+                      setDeactivatePassword("");
+                    }}
                     disabled={deactivateSubmitting}
                     className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 rounded-xl"
                   >

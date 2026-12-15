@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { User } from "@/models/User";
-import { hashPassword } from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { verifyRole } from "@/lib/auth/rbac";
 
 export async function PUT(
@@ -75,6 +75,7 @@ export async function PATCH(
     const body = await req.json().catch(() => ({}));
     const action = typeof body.action === "string" ? body.action.trim().toUpperCase() : "";
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const targetPassword = typeof body.password === "string" ? body.password : "";
 
     if (!["BLOCK_LOGIN", "FULL_DEACTIVATE", "ACTIVATE"].includes(action)) {
       return NextResponse.json(
@@ -94,6 +95,20 @@ export async function PATCH(
       return NextResponse.json(
         { success: false, error: "Reason is required." },
         { status: 400 }
+      );
+    }
+
+    if (action !== "ACTIVATE" && !targetPassword) {
+      return NextResponse.json(
+        { success: false, error: "Staff password is required." },
+        { status: 400 }
+      );
+    }
+
+    if (action !== "ACTIVATE" && !verifyPassword(targetPassword, user.passwordHash)) {
+      return NextResponse.json(
+        { success: false, error: "Incorrect staff username." },
+        { status: 401 }
       );
     }
 

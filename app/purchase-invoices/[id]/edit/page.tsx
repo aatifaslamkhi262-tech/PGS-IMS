@@ -18,6 +18,11 @@ import {
   Send,
 } from "lucide-react";
 import { ToastContainer, ToastMessage } from "@/components/Toast";
+import { PurchaseMarginBadge } from "@/components/PurchaseMarginBadge";
+import {
+  calculateInvoiceMinMargin,
+  calculateLineMinMargin,
+} from "@/lib/purchaseMargin";
 
 interface SupplierOption {
   _id: string;
@@ -537,12 +542,15 @@ export default function EditPurchaseInvoicePage() {
                       <th className="pb-3 px-2 text-right w-36">Unit Cost</th>
                       <th className="pb-3 px-2 text-right w-36">Selling Price</th>
                       <th className="pb-3 px-2 text-right w-36">Min Selling</th>
+                      <th className="pb-3 px-2 text-right w-24">Margin %</th>
                       <th className="pb-3 pl-2 text-right w-36">Total Amount</th>
                       <th className="pb-3 text-right w-10" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-850 text-slate-350">
-                    {lines.map((line, idx) => (
+                    {lines.map((line, idx) => {
+                      const lineMargin = calculateLineMinMargin(line);
+                      return (
                       <tr key={idx} className="hover:bg-slate-850/40">
                         <td className="py-3.5 pr-2">
                           <div className="font-bold text-slate-200">{line.name}</div>
@@ -595,6 +603,12 @@ export default function EditPurchaseInvoicePage() {
                             />
                           </div>
                         </td>
+                        <td className="py-3.5 px-2 text-right">
+                          <PurchaseMarginBadge
+                            summary={lineMargin}
+                            label="Est. Min Profit"
+                          />
+                        </td>
                         <td className="py-3.5 pl-2 text-right font-bold text-slate-200">
                           Rs. {line.amount.toLocaleString("en-PK")}
                         </td>
@@ -607,7 +621,8 @@ export default function EditPurchaseInvoicePage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -718,6 +733,14 @@ export default function EditPurchaseInvoicePage() {
                   <span className="font-extrabold text-indigo-400 text-sm">
                     Rs. {calculateSubtotal().toLocaleString("en-PK")}
                   </span>
+                </div>
+                <div className="flex justify-between text-xs pt-1">
+                  <span className="text-slate-400 font-semibold">Invoice Margin (Min):</span>
+                  <PurchaseMarginBadge
+                    summary={calculateInvoiceMinMargin(lines)}
+                    label="Total Min Profit"
+                    className="font-extrabold"
+                  />
                 </div>
               </div>
             </div>
